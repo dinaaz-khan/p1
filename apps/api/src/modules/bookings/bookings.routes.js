@@ -6,6 +6,7 @@ import {
   cancelReservation,
   completeRide,
   createBooking,
+  getBookingQuote,
   getBookingQr,
   listUserBookings,
   respondToP2PRequest,
@@ -19,6 +20,21 @@ const uuid = z.string().uuid();
 
 bookingRouter.get('/mine', requireAuth, requireRole('user'), asyncRoute(async (req, res) => {
   res.json({ bookings: await listUserBookings(req.user.id) });
+}));
+
+bookingRouter.post('/quote', requireAuth, requireRole('user'), asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    bicycleId: uuid,
+    estimatedDurationMinutes: z.coerce.number().int().min(15).max(10080).default(60)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: parsed.error.issues[0].message } });
+  }
+  res.json(await getBookingQuote({
+    userId: req.user.id,
+    bicycleId: parsed.data.bicycleId,
+    durationMinutes: parsed.data.estimatedDurationMinutes
+  }));
 }));
 
 bookingRouter.post('/', requireAuth, requireRole('user'), asyncRoute(async (req, res) => {
@@ -94,9 +110,10 @@ bookingRouter.post('/reports', requireAuth, requireRole('user'), asyncRoute(asyn
 // Dedicated ride history check
 bookingRouter.get('/rides/mine', requireAuth, requireRole('user'), asyncRoute(async (req, res) => {
   const result = await pool.query(
-    `SELECT r.*, bike.name AS bicycle_name, p.name AS pickup_station, d.name AS dropoff_station,
+    `SELECT r.*, b.fare_currency, bike.name AS bicycle_name, p.name AS pickup_station, d.name AS dropoff_station,
        g.co2_saved_kg
      FROM rides r
+     JOIN bookings b ON b.id = r.booking_id
      JOIN bicycles bike ON bike.id = r.bicycle_id
      LEFT JOIN stations p ON p.id = r.pickup_station_id
      LEFT JOIN stations d ON d.id = r.dropoff_station_id

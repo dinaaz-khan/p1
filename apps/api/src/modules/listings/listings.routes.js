@@ -82,11 +82,8 @@ userListingsRouter.get('/requests', asyncRoute(async (req, res) => {
 userListingsRouter.post('/', asyncRoute(async (req, res) => {
   const parsed = z.object({
     bicycleId: uuid,
-    hourlyPrice: z.coerce.number().min(0).optional(),
-    dailyPrice: z.coerce.number().min(0).optional(),
     pickupLocation: z.string().trim().min(3).max(500).optional(),
     availabilitySchedule: z.record(z.any()).optional(),
-    rentalConditions: z.string().trim().max(2000).optional(),
     latitude: z.coerce.number().min(-90).max(90).optional(),
     longitude: z.coerce.number().min(-180).max(180).optional()
   }).safeParse(req.body);
@@ -98,11 +95,8 @@ userListingsRouter.post('/', asyncRoute(async (req, res) => {
 const updateListingHandler = asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid listing id' } });
   const parsed = z.object({
-    hourlyPrice: z.coerce.number().min(0).optional(),
-    dailyPrice: z.coerce.number().min(0).optional(),
     pickupLocation: z.string().trim().min(3).max(500).optional(),
     availabilitySchedule: z.record(z.any()).optional(),
-    rentalConditions: z.string().trim().max(2000).optional(),
     status: z.enum(['active', 'paused']).optional(),
     latitude: z.coerce.number().min(-90).max(90).optional().nullable(),
     longitude: z.coerce.number().min(-180).max(180).optional().nullable()

@@ -1,5 +1,6 @@
 import { pool } from '../../db/pool.js';
 import { logAudit } from '../audit/audit.service.js';
+import { getPricingDefaults } from '../pricing/pricing.service.js';
 
 const stationSelect = `
   WITH fleet AS (
@@ -56,14 +57,20 @@ export async function getStation(id, { manager = false } = {}) {
 export async function getAvailableBicycles(stationId) {
   const result = await pool.query(
     `SELECT id, name, serial_number, brand, model, bicycle_type, condition, images,
-      COALESCE(hourly_price, 2.50) AS hourly_price, COALESCE(daily_price, 18.00) AS daily_price,
-      description, rental_conditions
+      age_years, is_sample, sample_label, description, rental_conditions
      FROM bicycles
      WHERE station_id=$1 AND ownership_type='platform' AND status='available'
      ORDER BY name, serial_number`,
     [stationId]
   );
-  return result.rows;
+  const pricingDefaults = await getPricingDefaults();
+  return result.rows.map((bicycle) => ({
+    ...bicycle,
+    hourly_price: pricingDefaults.platformHourlyRate,
+    daily_price: pricingDefaults.platformDailyRate,
+    unlock_fee: pricingDefaults.platformUnlockFee,
+    currency: pricingDefaults.currency
+  }));
 }
 
 export async function getStationInventory(stationId) {

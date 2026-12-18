@@ -198,12 +198,26 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
 
   // 7. Platform Booking, Double-Booking Prevention, Cancel, QR Unlock, Ride Return (to Station B), Smart Availability <10 min
   const bike1 = platformBikes[0];
+  const platformDiscovery = await apiReq('/bicycles?ownershipType=platform');
+  assert.equal(platformDiscovery.status, 200);
+  const discoveredBike = platformDiscovery.json.bicycles.find((bike) => bike.id === bike1.id);
+  assert.ok(discoveredBike);
+  assert.equal(discoveredBike.currency, 'INR');
+  const platformQuote = await apiReq('/bookings/quote', {
+    method: 'POST',
+    token: tokenA,
+    body: { bicycleId: bike1.id, estimatedDurationMinutes: 30 }
+  });
+  assert.equal(platformQuote.status, 200);
+  assert.equal(Number(discoveredBike.hourly_price), platformQuote.json.pricing.hourlyRate);
   const book1 = await apiReq('/bookings', {
     method: 'POST',
     token: tokenA,
     body: { bicycleId: bike1.id, pickupStationId: stationA.id, returnStationId: stationB.id, estimatedDurationMinutes: 30 }
   });
   assert.equal(book1.status, 201);
+  assert.equal(Number(book1.json.booking.estimated_fare), platformQuote.json.estimatedFare);
+  assert.equal(book1.json.booking.fare_currency, platformQuote.json.currency);
 
   // Double booking attempt by User B must fail with 409
   const doubleBook = await apiReq('/bookings', {
@@ -276,13 +290,15 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
       brand: 'Trek',
       bicycleType: 'road',
       condition: 'excellent',
-      hourlyPrice: 6.0,
-      dailyPrice: 30.0,
+      ageYears: 4,
       pickupLocation: '42 Green Lane'
     }
   });
   assert.equal(userBikeRes.status, 201);
   const p2pBike = userBikeRes.json.bicycle;
+  assert.equal(p2pBike.age_years, 4);
+  assert.equal(p2pBike.hourly_price, null);
+  assert.equal(p2pBike.daily_price, null);
   createdBikeIds.push(p2pBike.id);
 
   // Security: User A cannot edit User B's bicycle
@@ -308,6 +324,7 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   });
   assert.equal(approveRes.status, 200);
   assert.equal(approveRes.json.listing.status, 'approved');
+  assert.equal(approveRes.json.listing.currency, 'INR');
 
   // Discovery sees both platform and P2P bikes
   const discoverRes = await apiReq('/bicycles');
@@ -315,6 +332,12 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   assert.ok(discoverRes.json.bicycles.some((b) => b.id === p2pBike.id));
 
   // User A books P2P bike -> pending_approval -> User B accepts -> QR -> start -> return
+  const p2pQuote = await apiReq('/bookings/quote', {
+    method: 'POST',
+    token: tokenA,
+    body: { bicycleId: p2pBike.id, estimatedDurationMinutes: 60 }
+  });
+  assert.equal(p2pQuote.status, 200);
   const p2pBook = await apiReq('/bookings', {
     method: 'POST',
     token: tokenA,
@@ -322,6 +345,8 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   });
   assert.equal(p2pBook.status, 201);
   assert.equal(p2pBook.json.booking.status, 'pending_approval');
+  assert.equal(Number(p2pBook.json.booking.estimated_fare), p2pQuote.json.estimatedFare);
+  assert.equal(p2pBook.json.booking.fare_currency, p2pQuote.json.currency);
 
   const acceptP2P = await apiReq(`/bookings/${p2pBook.json.booking.id}/respond`, {
     method: 'POST',

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Bike from 'lucide-react/dist/esm/icons/bike.js';
 import Clock from 'lucide-react/dist/esm/icons/clock.js';
 import MapPin from 'lucide-react/dist/esm/icons/map-pin.js';
@@ -13,13 +13,27 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
   const [pickupNotes, setPickupNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [quote, setQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(true);
+  const [quoteError, setQuoteError] = useState('');
 
-  const hourly = Number(bicycle.hourly_price ?? 2.5);
-  const daily = bicycle.daily_price != null ? Number(bicycle.daily_price) : null;
-  const hours = Math.max(durationMinutes / 60, 0.5);
-  const estimatedFare = daily != null && hours >= 6
-    ? (Math.ceil(hours / 24) * daily).toFixed(2)
-    : Math.max(hourly * hours, hourly * 0.5).toFixed(2);
+  useEffect(() => {
+    let active = true;
+    setQuote(null);
+    setQuoteError('');
+    setQuoteLoading(true);
+    api('/bookings/quote', {
+      method: 'POST',
+      body: JSON.stringify({ bicycleId: bicycle.id, estimatedDurationMinutes: durationMinutes })
+    }).then((result) => {
+      if (active) setQuote(result);
+    }).catch((err) => {
+      if (active) setQuoteError(err.message);
+    }).finally(() => {
+      if (active) setQuoteLoading(false);
+    });
+    return () => { active = false; };
+  }, [bicycle.id, durationMinutes]);
 
   async function confirmBooking(e) {
     e.preventDefault();
@@ -102,8 +116,14 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#73838a]">Pricing</span>
             <div className="mt-1 font-bold text-[#122b3a]">
-              ${hourly.toFixed(2)}/hr {daily != null ? `· $${daily.toFixed(2)}/day` : ''}
+              {bicycle.currency || 'INR'} {Number(bicycle.hourly_price || 0).toFixed(2)}/hr
+              {bicycle.daily_price != null ? ` · ${bicycle.currency || 'INR'} ${Number(bicycle.daily_price).toFixed(2)}/day` : ''}
             </div>
+            {Number(bicycle.unlock_fee || 0) > 0 && (
+              <div className="mt-1 text-[10px] text-[#617775]">
+                Unlock fee: {bicycle.currency || 'INR'} {Number(bicycle.unlock_fee).toFixed(2)}
+              </div>
+            )}
           </div>
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#73838a]">Pickup Location</span>
@@ -178,17 +198,24 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
           )}
 
           {error && <div className="rounded-lg bg-[#fff0ed] p-2.5 text-xs text-[#a34231]">{error}</div>}
+          {quoteError && <div className="rounded-lg bg-[#fff0ed] p-2.5 text-xs text-[#a34231]">Could not calculate the booking estimate: {quoteError}</div>}
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
             <div className="flex items-center gap-2 text-xs text-[#526861]">
               <Clock size={14} className="text-[#26784f]" />
-              <span>Estimated fare: <strong className="text-sm text-[#122b3a]">${estimatedFare}</strong></span>
+              <span>
+                Estimated fare:{' '}
+                <strong className="text-sm text-[#122b3a]">
+                  {quoteLoading ? 'Calculating...' : quote ? `${quote.currency} ${Number(quote.estimatedFare).toFixed(2)}` : 'Unavailable'}
+                </strong>
+                <span className="mt-0.5 block text-[10px] text-[#73838a]">Final fare is based on actual ride time.</span>
+              </span>
             </div>
             <div className="flex gap-2">
               <button type="button" onClick={onClose} className="secondary-button !h-10 !text-xs">
                 Cancel
               </button>
-              <button type="submit" disabled={busy} className="primary-button !h-10 !text-xs">
+              <button type="submit" disabled={busy || quoteLoading || !quote} className="primary-button !h-10 !text-xs">
                 {busy ? 'Booking...' : isPlatform ? 'Confirm Reservation' : 'Send Rental Request'}
               </button>
             </div>

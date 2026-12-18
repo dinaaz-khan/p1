@@ -32,7 +32,11 @@ Key station endpoints:
 - `GET /api/v1/stations`, `GET /api/v1/stations/nearby`, `GET /api/v1/stations/:id/bicycles`
 - `GET/POST /api/v1/manager/stations`, `GET/PUT /api/v1/manager/stations/:id`, `PATCH /api/v1/manager/stations/:id/status`
 - `POST /api/v1/manager/stations/:id/bicycles` (register platform bicycle at station)
-- `POST /api/v1/bookings`, `POST /api/v1/bookings/:id/cancel`
+- `POST /api/v1/bookings/quote`, `POST /api/v1/bookings`, `POST /api/v1/bookings/:id/cancel`
+
+Platform hourly/daily rates, unlock fees, currency, and overdue grace period are configured in Manager Settings. The discovery cards and booking confirmation use those API rates; the booking stores a rate snapshot and the final fare is calculated from actual ride time. Personal bicycle owners provide bicycle age and pickup information, not a rental price. Existing listing rates are preserved for existing records.
+
+To load hypothetical stations and platform bicycles for local development, set `NODE_ENV=development` in `.env`, apply migrations, then run `npm run db:seed:demo`. This demo-only command labels sample records and coordinates in the UI, is idempotent, and does not create/update manager accounts or alter user-owned or non-sample inventory. It refuses to run when `NODE_ENV` is not `development` or `test`.
 
 ## Phase 1 boundaries
 

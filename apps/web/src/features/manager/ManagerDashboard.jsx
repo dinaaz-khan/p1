@@ -5,8 +5,8 @@ import Activity from 'lucide-react/dist/esm/icons/activity.js';
 import AlertCircle from 'lucide-react/dist/esm/icons/circle-alert.js';
 import ArrowRightLeft from 'lucide-react/dist/esm/icons/arrow-right-left.js';
 import BarChart3 from 'lucide-react/dist/esm/icons/bar-chart-3.js';
-import Bell from 'lucide-react/dist/esm/icons/bell.js';
 import Bike from 'lucide-react/dist/esm/icons/bike.js';
+import Bell from 'lucide-react/dist/esm/icons/bell.js';
 import CalendarCheck from 'lucide-react/dist/esm/icons/calendar-check.js';
 import FileText from 'lucide-react/dist/esm/icons/file-text.js';
 import LayoutDashboard from 'lucide-react/dist/esm/icons/layout-dashboard.js';
@@ -19,7 +19,10 @@ import ShieldAlert from 'lucide-react/dist/esm/icons/shield-alert.js';
 import Users from 'lucide-react/dist/esm/icons/users.js';
 import Wrench from 'lucide-react/dist/esm/icons/wrench.js';
 import { api, setAccessToken } from '../../lib/api.js';
+import { Brand } from '../../components/Brand.jsx';
 import { NotificationBell } from '../../components/NotificationBell.jsx';
+import { DashboardShell } from '../../components/DashboardShell.jsx';
+import { DashboardPageHeading } from '../../components/DashboardPageHeading.jsx';
 import { ManagerBicyclesPage, ManagerStationsPage } from '../stations/StationsPages.jsx';
 import { ManagerListingsPage } from '../listings/ManagerListingsPage.jsx';
 import {
@@ -41,11 +44,12 @@ const NAV_ITEMS = [
   { id: 'stations', label: 'Station Management', icon: MapPin },
   { id: 'bookings', label: 'Booking Management', icon: CalendarCheck },
   { id: 'users', label: 'User Management', icon: Users },
-  { id: 'listings', label: 'User Bicycle Listings', icon: FileText },
+  { id: 'listings', label: 'Listing Approvals', icon: FileText },
   { id: 'reports', label: 'Reports', icon: ShieldAlert },
   { id: 'maintenance', label: 'Maintenance', icon: Wrench },
   { id: 'usage', label: 'Bicycle Usage Tracking', icon: Activity },
   { id: 'demand', label: 'Demand Analytics', icon: BarChart3 },
+  { id: 'demand-prediction', label: 'Demand Prediction', icon: BarChart3 },
   { id: 'redistribution', label: 'Redistribution Analyzer', icon: ArrowRightLeft },
   { id: 'sustainability', label: 'Sustainability Analytics', icon: Leaf },
   { id: 'notifications', label: 'Notifications', icon: Bell },
@@ -92,57 +96,62 @@ export function ManagerDashboard({ user, onUserUpdate, initialSection = 'overvie
     }
   }
 
+  const managerNavGroups = [
+    { label: 'Overview', items: [NAV_ITEMS[0]] },
+    { label: 'Operations', items: NAV_ITEMS.filter((item) => ['bicycles','stations','bookings','users'].includes(item.id)).map((item) => ({ ...item })) },
+    { label: 'Peer-to-peer', items: [
+      { ...NAV_ITEMS.find((item) => item.id === 'listings'), badge: overview?.pending_listings },
+      { id: 'rental-monitoring', label: 'Rental Monitoring', icon: NAV_ITEMS.find((item) => item.id === 'bookings').icon }
+    ] },
+    { label: 'Maintenance & support', items: NAV_ITEMS.filter((item) => ['reports','maintenance'].includes(item.id)) },
+    { label: 'Analytics & intelligence', items: NAV_ITEMS.filter((item) => ['demand','demand-prediction','redistribution','usage','sustainability'].includes(item.id)) },
+    { label: 'Account', items: [
+      NAV_ITEMS.find((item) => item.id === 'settings'),
+      { id: '__logout__', label: 'Logout', icon: LogOut }
+    ].filter(Boolean) }
+  ].map((group) => ({ ...group, items: group.items.map((item) => item.id === 'reports' ? { ...item, badge: overview?.pending_reports } : item) }));
+  const activeSection = managerNavGroups.flatMap((group) => group.items).find((item) => item.id === section);
+  const managerSectionDescriptions = {
+    bicycles: 'Manage the platform fleet, station assignments, availability, and recorded usage.',
+    stations: 'Review station capacity and inventory using the existing station map and controls.',
+    bookings: 'Review platform and peer-to-peer reservations, ride status, and payment records.',
+    'rental-monitoring': 'Monitor current and historical platform and peer-to-peer rental activity.',
+    users: 'Search member accounts and manage account access.',
+    listings: 'Review pending peer-to-peer bicycle submissions and their approval status.',
+    reports: 'Triage member-submitted station and bicycle reports.',
+    maintenance: 'Track scheduled repairs and bicycle restoration.',
+    usage: 'Review overdue rides and historical last-user records; no live GPS is implied.',
+    demand: 'Explore observed booking volume by hour and day.',
+    'demand-prediction': 'Review transparent rule-based station estimates from recorded bookings.',
+    redistribution: 'Review and approve proposed transfers between stations.',
+    sustainability: 'Review recorded ride distance and documented emissions estimates.',
+    notifications: 'Review operational notifications and audit events.',
+    settings: 'Configure platform rates, commission, and manager account security.'
+  };
+
+  function navigateSection(id) {
+    setSection(id);
+    navigate(`/manager/dashboard/${id === 'overview' ? '' : id}`.replace(/\/$/, ''));
+  }
+
   return (
-    <div className="min-h-screen bg-[#f4f6f4] text-[#122b3a] lg:flex">
-      {/* Sidebar */}
-      <aside className="w-full shrink-0 border-b border-[#e1e8e4] bg-[#123446] text-white lg:w-64 lg:border-b-0 lg:border-r">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
-          <Link to="/" className="brand text-white">
-            <span className="brand-icon"><Bike size={20} /></span> VeloCity
-          </Link>
-          <span className="rounded-full bg-[#2c8b61] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider">Manager</span>
-        </div>
-
-        <nav className="flex gap-1 overflow-x-auto p-3 lg:flex-col lg:overflow-visible">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSection(item.id)}
-                className={`flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold transition ${
-                  active ? 'bg-[#2c8b61] text-white' : 'text-[#c2d0d4] hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                <Icon size={15} />
-                <span className="whitespace-nowrap">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-
-      {/* Main Content */}
-      <div className="flex-1 min-w-0">
-        <header className="sticky top-0 z-20 flex items-center justify-between border-b border-[#e1e8e4] bg-white/95 px-6 py-3 backdrop-blur-xs">
-          <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-[#739684]">OPERATIONS CENTER</span>
-            <h1 className="text-lg font-bold text-[#122b3a]">
-              {NAV_ITEMS.find((i) => i.id === section)?.label || 'Manager Dashboard'}
-            </h1>
-          </div>
-          <div className="flex items-center gap-3">
-            <NotificationBell />
-            <span className="hidden text-xs font-semibold text-[#526861] sm:inline">{user?.email}</span>
-            <button type="button" onClick={signOut} className="secondary-button !h-9 !px-3 !text-xs">
-              <LogOut size={14} /> Sign out
-            </button>
-          </div>
-        </header>
-
-        <main className="mx-auto max-w-6xl p-5 sm:p-6 space-y-6">
+    <DashboardShell
+      role="manager"
+      groups={managerNavGroups}
+      activeId={section}
+      onNavigate={navigateSection}
+      onSignOut={signOut}
+      user={{ display_name: user?.email?.split('@')[0] || 'Manager', email: user?.email }}
+      breadcrumbs={['VeloCity', 'Manager', activeSection?.label || 'Dashboard']}
+    >
+      <div className="space-y-6">
+          {section !== 'overview' && (
+            <DashboardPageHeading
+              eyebrow={activeSection?.label || 'OPERATIONS'}
+              title={activeSection?.label || 'Manager dashboard'}
+              description={managerSectionDescriptions[section] || 'Use live platform data to review current operations.'}
+            />
+          )}
           {section === 'overview' && (
             <>
               {error && <div className="station-alert"><AlertCircle size={16} />{error}</div>}
@@ -150,8 +159,15 @@ export function ManagerDashboard({ user, onUserUpdate, initialSection = 'overvie
                 <div className="station-empty">Loading live operations metrics...</div>
               ) : overview && (
                 <>
-                  <div className="flex justify-end">
-                    <button type="button" onClick={loadOverview} className="secondary-button !h-8 !px-3 !text-xs">
+                  <div className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-[#dde7e1] bg-white p-5">
+                    <div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#739684]">Operations overview</span>
+                      <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#122b3a]">Good {new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, Manager</h1>
+                      <p className="mt-1 text-xs text-[#617775]">
+                        {new Date().toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </div>
+                    <button type="button" onClick={loadOverview} className="secondary-button !h-9 !px-3 !text-xs">
                       <RefreshCw size={13} /> Refresh metrics
                     </button>
                   </div>
@@ -200,16 +216,17 @@ export function ManagerDashboard({ user, onUserUpdate, initialSection = 'overvie
           {section === 'bookings' && <ManagerBookingsPanel />}
           {section === 'users' && <ManagerUsersPanel currentUserId={user?.id} />}
           {section === 'listings' && <ManagerListingsPage embedded />}
+          {section === 'rental-monitoring' && <ManagerBookingsPanel />}
           {section === 'reports' && <ManagerReportsPanel />}
           {section === 'maintenance' && <ManagerMaintenancePanel />}
           {section === 'usage' && <ManagerUsageTrackingPanel />}
-          {section === 'demand' && <ManagerDemandPanel />}
+          {section === 'demand' && <ManagerDemandPanel view="analytics" />}
+          {section === 'demand-prediction' && <ManagerDemandPanel view="prediction" />}
           {section === 'redistribution' && <ManagerRedistributionPanel />}
           {section === 'sustainability' && <ManagerSustainabilityPanel />}
           {section === 'notifications' && <ManagerNotificationsAuditPanel />}
           {section === 'settings' && <ManagerSettingsPanel user={user} onUserUpdate={onUserUpdate} />}
-        </main>
       </div>
-    </div>
+    </DashboardShell>
   );
 }

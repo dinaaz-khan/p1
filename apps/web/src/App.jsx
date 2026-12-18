@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import ArrowRight from 'lucide-react/dist/esm/icons/arrow-right.js';
 import Bike from 'lucide-react/dist/esm/icons/bike.js';
 import CheckCircle2 from 'lucide-react/dist/esm/icons/circle-check.js';
@@ -7,6 +7,7 @@ import Leaf from 'lucide-react/dist/esm/icons/leaf.js';
 import LoaderCircle from 'lucide-react/dist/esm/icons/loader-circle.js';
 import MapPin from 'lucide-react/dist/esm/icons/map-pin.js';
 import ShieldCheck from 'lucide-react/dist/esm/icons/shield-check.js';
+import { Brand } from './components/Brand.jsx';
 import { api, getApiHealth, setAccessToken } from './lib/api.js';
 import { ManagerStationsPage, UserStationsPage, ManagerBicyclesPage } from './features/stations/StationsPages.jsx';
 import { ManagerListingsPage } from './features/listings/ManagerListingsPage.jsx';
@@ -44,10 +45,6 @@ function AuthProvider({ children }) {
 
   const value = useMemo(() => ({ user, setUser, loading, serviceIssue }), [user, loading, serviceIssue]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-function Brand() {
-  return <Link to="/" className="brand"><span className="brand-icon"><Bike size={21} /></span> VeloCity</Link>;
 }
 
 function LandingPage() {
@@ -282,6 +279,11 @@ function PageLoading() {
   return <main className="page-loading"><LoaderCircle className="spin" /><span>Restoring your secure session…</span></main>;
 }
 
+function ProtectedSectionRoute({ role }) {
+  const { section } = useParams();
+  return <ProtectedRoute role={role} initialSection={section || 'overview'} />;
+}
+
 function ProtectedRoute({ role, initialSection }) {
   const { user, setUser, loading } = useAuth();
   if (loading) return <PageLoading />;
@@ -289,7 +291,7 @@ function ProtectedRoute({ role, initialSection }) {
   if (user.role !== role) return <Navigate to={user.role === 'manager' ? '/manager/dashboard' : '/dashboard'} replace />;
   return role === 'manager'
     ? <ManagerDashboard user={user} onUserUpdate={setUser} initialSection={initialSection || 'overview'} />
-    : <UserDashboard user={user} onUserUpdate={setUser} />;
+    : <UserDashboard user={user} onUserUpdate={setUser} initialSection={initialSection || 'overview'} />;
 }
 
 function ProtectedUserStationsRoute() {
@@ -317,8 +319,10 @@ export default function App() {
         <Route path="/signup" element={<AuthPage kind="signup" />} />
         <Route path="/manager/login" element={<AuthPage kind="manager" />} />
         <Route path="/dashboard" element={<ProtectedRoute role="user" />} />
+        <Route path="/dashboard/:section" element={<ProtectedSectionRoute role="user" />} />
         <Route path="/stations" element={<ProtectedUserStationsRoute />} />
         <Route path="/manager/dashboard" element={<ProtectedRoute role="manager" initialSection="overview" />} />
+        <Route path="/manager/dashboard/:section" element={<ProtectedSectionRoute role="manager" />} />
         <Route path="/manager/stations" element={<ProtectedManagerSubPage><ManagerStationsPage /></ProtectedManagerSubPage>} />
         <Route path="/manager/bicycles" element={<ProtectedManagerSubPage><ManagerBicyclesPage /></ProtectedManagerSubPage>} />
         <Route path="/manager/listings" element={<ProtectedManagerSubPage><ManagerListingsPage /></ProtectedManagerSubPage>} />

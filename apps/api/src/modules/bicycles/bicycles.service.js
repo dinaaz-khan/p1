@@ -1,9 +1,10 @@
 import { pool } from '../../db/pool.js';
 import { logAudit } from '../audit/audit.service.js';
+import { getPricingDefaults } from '../pricing/pricing.service.js';
 
 const bicycleSelect = `
   SELECT b.id, b.name, b.serial_number, b.brand, b.model, b.bicycle_type, b.description,
-    b.condition, b.images, b.hourly_price, b.daily_price, b.pickup_location,
+    b.condition, b.images, b.age_years, b.is_sample, b.sample_label, b.hourly_price, b.daily_price, b.pickup_location,
     b.availability_schedule, b.rental_conditions, b.ownership_type, b.owner_user_id,
     b.station_id, b.status, b.last_confirmed_location, b.last_confirmed_at,
     b.created_at, b.updated_at,
@@ -75,6 +76,18 @@ export async function discoverBicycles({
 } = {}) {
   const params = [];
   const conditions = [];
+  const pricingDefaults = await getPricingDefaults();
+
+  params.push(pricingDefaults.platformHourlyRate);
+  const hourlyRateParam = params.length;
+  params.push(pricingDefaults.platformDailyRate);
+  const dailyRateParam = params.length;
+  params.push(pricingDefaults.platformUnlockFee);
+  const unlockFeeParam = params.length;
+  params.push(pricingDefaults.currency);
+  const currencyParam = params.length;
+  const hourlyRateExpression = `CASE WHEN b.ownership_type='platform' THEN $${hourlyRateParam}::numeric ELSE COALESCE(l.hourly_price, b.hourly_price, $${hourlyRateParam}::numeric) END`;
+  const dailyRateExpression = `CASE WHEN b.ownership_type='platform' THEN $${dailyRateParam}::numeric ELSE COALESCE(l.daily_price, b.daily_price, $${dailyRateParam}::numeric) END`;
 
   if (availability === 'available') {
     conditions.push(`b.status = 'available'`);
@@ -99,7 +112,7 @@ export async function discoverBicycles({
   }
   if (maxPrice != null) {
     params.push(maxPrice);
-    conditions.push(`COALESCE(l.hourly_price, b.hourly_price, 2.50) <= $${params.length}`);
+    conditions.push(`${hourlyRateExpression} <= $${params.length}`);
   }
 
   let distanceExpr = 'NULL::int AS distance_m';
@@ -117,14 +130,17 @@ export async function discoverBicycles({
 
   const sql = `
     SELECT b.id, b.name, b.serial_number, b.brand, b.model, b.bicycle_type, b.description,
-      b.condition, b.images,
-      COALESCE(l.hourly_price, b.hourly_price, CASE WHEN b.ownership_type='platform' THEN 2.50 ELSE NULL END) AS hourly_price,
-      COALESCE(l.daily_price, b.daily_price, CASE WHEN b.ownership_type='platform' THEN 18.00 ELSE NULL END) AS daily_price,
+      b.condition, b.images, b.age_years, b.is_sample, b.sample_label,
+      ${hourlyRateExpression} AS hourly_price,
+      ${dailyRateExpression} AS daily_price,
+      CASE WHEN b.ownership_type='platform' THEN $${unlockFeeParam}::numeric ELSE 0::numeric END AS unlock_fee,
+      $${currencyParam}::text AS currency,
       COALESCE(l.pickup_location, b.pickup_location, s.address) AS pickup_location,
       COALESCE(l.availability_schedule, b.availability_schedule) AS availability_schedule,
       COALESCE(l.rental_conditions, b.rental_conditions) AS rental_conditions,
       b.ownership_type, b.station_id, b.status, b.created_at,
       s.name AS station_name, s.address AS station_address, s.station_type,
+      s.is_sample AS station_is_sample, s.sample_label AS station_sample_label,
       COALESCE(ST_Y(s.location::geometry)::float8, l.latitude) AS latitude,
       COALESCE(ST_X(s.location::geometry)::float8, l.longitude) AS longitude,
       l.id AS listing_id,
@@ -134,7 +150,7 @@ export async function discoverBicycles({
     LEFT JOIN stations s ON s.id = b.station_id
     LEFT JOIN bicycle_listings l ON l.bicycle_id = b.id
     LEFT JOIN users u ON u.id = b.owner_user_id
-    WHERE ${conditions.join(' AND ')}
+    WHERE ${    conditions.join(' AND ')}
     ORDER BY distance_m NULLS LAST, b.created_at DESC
     LIMIT 100
   `;
@@ -150,14 +166,14 @@ export async function getBicycle(id) {
 export async function createBicycle(input, userId, role) {
   const isManager = role === 'manager';
   const ownershipType = isManager ? 'platform' : 'user';
-  const hourlyPrice = input.hourlyPrice ?? (isManager ? 2.5 : null);
-  const dailyPrice = input.dailyPrice ?? (isManager ? 18.0 : null);
+  const hourlyPrice = null;
+  const dailyPrice = null;
 
   const result = await pool.query(
     `INSERT INTO bicycles (name, serial_number, brand, model, bicycle_type, description,
-      condition, images, hourly_price, daily_price, pickup_location, availability_schedule,
+      condition, images, age_years, hourly_price, daily_price, pickup_location, availability_schedule,
       rental_conditions, ownership_type, owner_user_id, station_id, status)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
      RETURNING id`,
     [
       input.name,
@@ -168,11 +184,12 @@ export async function createBicycle(input, userId, role) {
       input.description || null,
       input.condition || 'good',
       JSON.stringify(input.images || []),
+      input.ageYears ?? null,
       hourlyPrice,
       dailyPrice,
       input.pickupLocation || null,
       JSON.stringify(input.availabilitySchedule || {}),
-      input.rentalConditions || null,
+      isManager ? input.rentalConditions || null : null,
       ownershipType,
       isManager ? null : userId,
       isManager ? input.stationId || null : null,
@@ -221,6 +238,7 @@ export async function updateBicycle(id, input, userId, role) {
   if (input.description !== undefined) addField('description', input.description || null);
   if (input.condition !== undefined) addField('condition', input.condition);
   if (input.images !== undefined) addField('images', JSON.stringify(input.images));
+  if (input.ageYears !== undefined) addField('age_years', input.ageYears);
   if (input.hourlyPrice !== undefined) addField('hourly_price', input.hourlyPrice);
   if (input.dailyPrice !== undefined) addField('daily_price', input.dailyPrice);
   if (input.pickupLocation !== undefined) addField('pickup_location', input.pickupLocation || null);

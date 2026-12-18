@@ -20,7 +20,7 @@ export function UserListingsPage({ embedded = false }) {
   const [showAddForm, setShowAddForm] = useState(false);
   const [selectedBicycle, setSelectedBicycle] = useState('');
   const [editingListing, setEditingListing] = useState(null);
-  const [editForm, setEditForm] = useState({ hourlyPrice: '', dailyPrice: '', pickupLocation: '', rentalConditions: '' });
+  const [editForm, setEditForm] = useState({ pickupLocation: '' });
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -72,10 +72,7 @@ export function UserListingsPage({ embedded = false }) {
   function startEdit(l) {
     setEditingListing(l);
     setEditForm({
-      hourlyPrice: l.hourly_price ?? '',
-      dailyPrice: l.daily_price ?? '',
-      pickupLocation: l.pickup_location || '',
-      rentalConditions: l.rental_conditions || ''
+      pickupLocation: l.pickup_location || ''
     });
   }
 
@@ -87,10 +84,7 @@ export function UserListingsPage({ embedded = false }) {
       await api(`/user/listings/${editingListing.id}`, {
         method: 'PUT',
         body: JSON.stringify({
-          hourlyPrice: editForm.hourlyPrice !== '' ? Number(editForm.hourlyPrice) : undefined,
-          dailyPrice: editForm.dailyPrice !== '' ? Number(editForm.dailyPrice) : undefined,
-          pickupLocation: editForm.pickupLocation,
-          rentalConditions: editForm.rentalConditions
+          pickupLocation: editForm.pickupLocation
         })
       });
       setEditingListing(null);
@@ -227,7 +221,7 @@ export function UserListingsPage({ embedded = false }) {
                     }`}>{req.status.replace('_', ' ')}</span>
                   </div>
                   <p className="mt-1 text-xs text-[#5c6d70]">
-                    Renter: <strong>{req.renter_name}</strong> ({req.renter_phone}) · Est. {req.estimated_duration_minutes} min · ${Number(req.estimated_fare || 0).toFixed(2)}
+                    Renter: <strong>{req.renter_name}</strong> ({req.renter_phone}) · Est. {req.estimated_duration_minutes} min · {req.fare_currency || 'INR'} {Number(req.estimated_fare || 0).toFixed(2)}
                   </p>
                   {req.pickup_notes && <p className="mt-0.5 text-[11px] italic text-[#6d7f7c]">“{req.pickup_notes}”</p>}
                   {req.qr_token && <p className="mt-0.5 text-[11px] font-semibold text-[#26784f]">Handover QR token: {req.qr_token}</p>}
@@ -284,7 +278,7 @@ export function UserListingsPage({ embedded = false }) {
                 )}
 
                 <div className="mt-3 text-xs text-[#526861]">
-                  <div>Hourly: <strong>${l.hourly_price ?? 0}</strong> · Daily: <strong>${l.daily_price ?? 0}</strong></div>
+                  <div>Rental rate: <strong>{l.hourly_price != null ? `${l.currency || 'INR'} ${Number(l.hourly_price).toFixed(2)}/hr` : 'Application pricing at booking'}</strong></div>
                   <div className="mt-0.5 truncate">Pickup: {l.pickup_location}</div>
                   <div className="mt-0.5">Rentals: {l.total_rentals} · Earned: ${Number(l.total_earnings || 0).toFixed(2)}</div>
                 </div>
@@ -320,7 +314,7 @@ export function UserListingsPage({ embedded = false }) {
                 <select className="h-[39px] rounded-lg border border-[#dce5e0] px-2.5 text-xs" value={selectedBicycle} onChange={(e) => setSelectedBicycle(e.target.value)} required>
                   <option value="">Choose a bicycle</option>
                   {availableBicycles.map((b) => (
-                    <option key={b.id} value={b.id}>{b.name} · {b.brand || 'No brand'} · ${b.hourly_price ?? 0}/hr</option>
+                    <option key={b.id} value={b.id}>{b.name} · {b.brand || 'No brand'}</option>
                   ))}
                 </select>
               </label>
@@ -344,12 +338,7 @@ export function UserListingsPage({ embedded = false }) {
               <button type="button" className="icon-button" onClick={() => setEditingListing(null)} aria-label="Close"><X size={17} /></button>
             </div>
             <form className="station-form" onSubmit={saveListingEdit}>
-              <div className="station-form-row">
-                <label>Hourly price ($)<input type="number" min="0" step="0.01" value={editForm.hourlyPrice} onChange={(e) => setEditForm({ ...editForm, hourlyPrice: e.target.value })} /></label>
-                <label>Daily price ($)<input type="number" min="0" step="0.01" value={editForm.dailyPrice} onChange={(e) => setEditForm({ ...editForm, dailyPrice: e.target.value })} /></label>
-              </div>
               <label>Pickup location<input required minLength={3} maxLength={500} value={editForm.pickupLocation} onChange={(e) => setEditForm({ ...editForm, pickupLocation: e.target.value })} /></label>
-              <label>Rental conditions<textarea className="rounded-lg border border-[#dce5e0] p-2.5 text-xs" rows={3} value={editForm.rentalConditions} onChange={(e) => setEditForm({ ...editForm, rentalConditions: e.target.value })} /></label>
               <div className="station-form-actions">
                 <button type="button" className="secondary-button" onClick={() => setEditingListing(null)}>Cancel</button>
                 <button type="submit" className="primary-button" disabled={busy}>{busy ? 'Saving...' : 'Save changes'}</button>

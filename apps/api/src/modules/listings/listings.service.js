@@ -1,6 +1,7 @@
 import { pool } from '../../db/pool.js';
 import { logAudit } from '../audit/audit.service.js';
 import { createNotification, notifyManagers } from '../notifications/notifications.service.js';
+import { getPricingDefaults } from '../pricing/pricing.service.js';
 
 const listingSelect = `
   SELECT l.id, l.status, l.hourly_price, l.daily_price, l.pickup_location,
@@ -8,7 +9,7 @@ const listingSelect = `
     l.total_earnings, l.total_rentals, l.reviewed_at, l.rejection_reason,
     l.created_at, l.updated_at,
     b.id AS bicycle_id, b.name AS bicycle_name, b.brand, b.model, b.bicycle_type,
-    b.description, b.condition, b.images, b.serial_number, b.status AS bicycle_status,
+    b.description, b.condition, b.images, b.age_years, b.serial_number, b.status AS bicycle_status,
     l.owner_user_id, u.display_name AS owner_name, u.phone_e164 AS owner_phone
   FROM bicycle_listings l
   JOIN bicycles b ON b.id = l.bicycle_id
@@ -36,12 +37,25 @@ export async function listListings({ filters = {}, manager = false } = {}) {
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const result = await pool.query(`${listingSelect} ${whereClause} ORDER BY l.created_at DESC`, params);
-  return result.rows;
+  const pricingDefaults = await getPricingDefaults();
+  return result.rows.map((listing) => ({
+    ...listing,
+    hourly_price: listing.hourly_price ?? pricingDefaults.platformHourlyRate,
+    daily_price: listing.daily_price ?? pricingDefaults.platformDailyRate,
+    currency: pricingDefaults.currency
+  }));
 }
 
 export async function getListing(id) {
   const result = await pool.query(`${listingSelect} WHERE l.id = $1`, [id]);
-  return result.rows[0] || null;
+  if (!result.rows[0]) return null;
+  const pricingDefaults = await getPricingDefaults();
+  return {
+    ...result.rows[0],
+    hourly_price: result.rows[0].hourly_price ?? pricingDefaults.platformHourlyRate,
+    daily_price: result.rows[0].daily_price ?? pricingDefaults.platformDailyRate,
+    currency: pricingDefaults.currency
+  };
 }
 
 export async function createListing(bicycleId, userId, overrides = {}, io = null) {
@@ -67,8 +81,8 @@ export async function createListing(bicycleId, userId, overrides = {}, io = null
       throw Object.assign(new Error('A valid pickup location is required to list this bicycle'), { status: 400 });
     }
 
-    const hourlyPrice = overrides.hourlyPrice ?? bike.hourly_price;
-    const dailyPrice = overrides.dailyPrice ?? bike.daily_price;
+    const hourlyPrice = null;
+    const dailyPrice = null;
     const hasCoords = overrides.latitude != null && overrides.longitude != null;
 
     const result = await client.query(
@@ -84,7 +98,7 @@ export async function createListing(bicycleId, userId, overrides = {}, io = null
         dailyPrice,
         pickupLocation.trim(),
         JSON.stringify(overrides.availabilitySchedule ?? bike.availability_schedule ?? {}),
-        overrides.rentalConditions ?? bike.rental_conditions ?? null,
+        bike.rental_conditions ?? null,
         overrides.latitude ?? null,
         overrides.longitude ?? null
       ]
@@ -283,7 +297,7 @@ export async function getOwnerEarnings(userId) {
 export async function listOwnerRentalRequests(ownerUserId) {
   const result = await pool.query(
     `SELECT b.id AS booking_id, b.status, b.owner_approval_status, b.reserved_at,
-       b.started_at, b.completed_at, b.estimated_duration_minutes, b.estimated_fare,
+       b.started_at, b.completed_at, b.estimated_duration_minutes, b.estimated_fare, b.fare_currency,
        b.pickup_notes, b.qr_token,
        bike.id AS bicycle_id, bike.name AS bicycle_name,
        l.id AS listing_id, l.pickup_location,

@@ -3,6 +3,7 @@ import QRCode from 'qrcode';
 import { pool } from '../../db/pool.js';
 import { logAudit } from '../audit/audit.service.js';
 import { createNotification, notifyManagers } from '../notifications/notifications.service.js';
+import { calculateFare, getPricingDefaults, resolveBicyclePricing } from '../pricing/pricing.service.js';
 
 const CO2_KG_PER_KM = 0.12;
 
@@ -10,22 +11,11 @@ function generateQrToken() {
   return `VC-${randomBytes(5).toString('hex').toUpperCase()}`;
 }
 
-function estimateFare({ hourlyPrice, dailyPrice, durationMinutes }) {
-  const hr = Number(hourlyPrice ?? 2.5);
-  const day = dailyPrice != null ? Number(dailyPrice) : null;
-  const hours = Math.max(durationMinutes / 60, 0.5);
-  if (day != null && hours >= 6) {
-    const days = Math.ceil(hours / 24);
-    return Number((days * day).toFixed(2));
-  }
-  return Number(Math.max(hr * hours, hr * 0.5).toFixed(2));
-}
-
 export async function listUserBookings(userId) {
   const result = await pool.query(
     `SELECT b.id, b.booking_type, b.status, b.owner_approval_status, b.reserved_at,
       b.started_at, b.completed_at, b.cancelled_at, b.expected_return_at,
-      b.estimated_duration_minutes, b.estimated_fare, b.fare_amount, b.distance_km,
+      b.estimated_duration_minutes, b.estimated_fare, b.fare_amount, b.fare_currency, b.distance_km,
       b.payment_status, b.qr_token, b.qr_verified_at, b.is_overdue,
       b.pickup_notes, b.return_notes, b.bicycle_id, b.listing_id,
       bike.name AS bicycle_name, bike.brand, bike.model, bike.bicycle_type,
@@ -49,6 +39,43 @@ export async function listUserBookings(userId) {
     [userId]
   );
   return result.rows;
+}
+
+export async function getBookingQuote({ userId, bicycleId, durationMinutes }) {
+  const bicycleRes = await pool.query(
+    `SELECT bike.id, bike.name, bike.ownership_type, bike.owner_user_id, bike.status,
+       bike.hourly_price, bike.daily_price, listing.id AS listing_id, listing.status AS listing_status,
+       listing.hourly_price AS listing_hourly_price, listing.daily_price AS listing_daily_price
+     FROM bicycles bike
+     LEFT JOIN bicycle_listings listing ON listing.bicycle_id = bike.id
+     WHERE bike.id = $1`,
+    [bicycleId]
+  );
+  if (!bicycleRes.rowCount) throw Object.assign(new Error('Bicycle not found'), { status: 404 });
+
+  const bicycle = bicycleRes.rows[0];
+  if (bicycle.status !== 'available') {
+    throw Object.assign(new Error('This bicycle is currently not available for booking'), { status: 409 });
+  }
+  if (bicycle.ownership_type === 'user') {
+    if (bicycle.owner_user_id === userId) throw Object.assign(new Error('You cannot book your own bicycle'), { status: 400 });
+    if (!bicycle.listing_id || !['approved', 'active'].includes(bicycle.listing_status)) {
+      throw Object.assign(new Error('This peer-to-peer bicycle listing is not currently active'), { status: 409 });
+    }
+  }
+
+  const pricingDefaults = await getPricingDefaults();
+  const pricing = resolveBicyclePricing(bicycle, pricingDefaults);
+  return {
+    estimatedFare: calculateFare({ ...pricing, durationMinutes }),
+    currency: pricing.currency,
+    pricing: {
+      hourlyRate: pricing.hourlyRate,
+      dailyRate: pricing.dailyRate,
+      unlockFee: pricing.unlockFee,
+      currency: pricing.currency
+    }
+  };
 }
 
 export async function createBooking(
@@ -101,21 +128,23 @@ export async function createBooking(
         }
       }
 
-      const estimatedFare = estimateFare({
-        hourlyPrice: bike.hourly_price,
-        dailyPrice: bike.daily_price,
-        durationMinutes: estimatedDurationMinutes
-      });
+      const pricingDefaults = await getPricingDefaults(client);
+      const pricing = resolveBicyclePricing(bike, pricingDefaults);
+      const estimatedFare = calculateFare({ ...pricing, durationMinutes: estimatedDurationMinutes });
       const qrToken = generateQrToken();
 
       const bookingRes = await client.query(
         `INSERT INTO bookings (
           user_id, bicycle_id, pickup_station_id, return_station_id,
           booking_type, owner_approval_status, status, estimated_duration_minutes,
-          estimated_fare, qr_token, pickup_notes, payment_status
-        ) VALUES ($1,$2,$3,$4,'platform','not_required','reserved',$5,$6,$7,$8,'pending')
+          estimated_fare, fare_currency, hourly_rate, daily_rate, unlock_fee,
+          qr_token, pickup_notes, payment_status
+        ) VALUES ($1,$2,$3,$4,'platform','not_required','reserved',$5,$6,$7,$8,$9,$10,$11,$12,'pending')
         RETURNING *`,
-        [userId, bicycleId, effectivePickup, effectiveReturn, estimatedDurationMinutes, estimatedFare, qrToken, pickupNotes]
+        [
+          userId, bicycleId, effectivePickup, effectiveReturn, estimatedDurationMinutes, estimatedFare,
+          pricing.currency, pricing.hourlyRate, pricing.dailyRate, pricing.unlockFee, qrToken, pickupNotes
+        ]
       );
       await client.query(`UPDATE bicycles SET status='reserved', updated_at=now() WHERE id=$1`, [bicycleId]);
 
@@ -153,19 +182,25 @@ export async function createBooking(
       throw Object.assign(new Error('This peer-to-peer bicycle listing is not currently active'), { status: 409 });
     }
     const listing = listingRes.rows[0];
-    const estimatedFare = estimateFare({
-      hourlyPrice: listing.hourly_price ?? bike.hourly_price,
-      dailyPrice: listing.daily_price ?? bike.daily_price,
-      durationMinutes: estimatedDurationMinutes
-    });
+    const pricingDefaults = await getPricingDefaults(client);
+    const pricing = resolveBicyclePricing({
+      ...bike,
+      listing_hourly_price: listing.hourly_price,
+      listing_daily_price: listing.daily_price
+    }, pricingDefaults);
+    const estimatedFare = calculateFare({ ...pricing, durationMinutes: estimatedDurationMinutes });
 
     const bookingRes = await client.query(
       `INSERT INTO bookings (
         user_id, bicycle_id, listing_id, booking_type, owner_approval_status,
-        status, estimated_duration_minutes, estimated_fare, pickup_notes, payment_status
-      ) VALUES ($1,$2,$3,'p2p','pending','pending_approval',$4,$5,$6,'pending')
+        status, estimated_duration_minutes, estimated_fare, fare_currency,
+        hourly_rate, daily_rate, unlock_fee, pickup_notes, payment_status
+      ) VALUES ($1,$2,$3,'p2p','pending','pending_approval',$4,$5,$6,$7,$8,$9,$10,'pending')
       RETURNING *`,
-      [userId, bicycleId, listing.id, estimatedDurationMinutes, estimatedFare, pickupNotes]
+      [
+        userId, bicycleId, listing.id, estimatedDurationMinutes, estimatedFare,
+        pricing.currency, pricing.hourlyRate, pricing.dailyRate, pricing.unlockFee, pickupNotes
+      ]
     );
     await client.query(`UPDATE bicycles SET status='reserved', updated_at=now() WHERE id=$1`, [bicycleId]);
 
@@ -340,7 +375,7 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
        FROM bookings b
        JOIN bicycles bike ON bike.id = b.bicycle_id
        LEFT JOIN bicycle_listings l ON l.id = b.listing_id
-       WHERE b.id=$1 AND b.user_id=$2 AND b.status='in_ride' FOR UPDATE`,
+        WHERE b.id=$1 AND b.user_id=$2 AND b.status='in_ride' FOR UPDATE OF b, bike`,
       [bookingId, userId]
     );
     if (!bookingRes.rowCount) {
@@ -392,10 +427,22 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
         ? stationDistKm
         : Number(Math.max(0.8, durationMinutes * 0.22).toFixed(2));
 
-    const hourlyRate = booking.listing_hourly_price ?? booking.hourly_price ?? 2.5;
-    const dailyRate = booking.listing_daily_price ?? booking.daily_price ?? 18.0;
-    const baseFare = estimateFare({ hourlyPrice: hourlyRate, dailyPrice: dailyRate, durationMinutes });
-    const overdueFee = overdueMinutes > 15 ? Number(((overdueMinutes / 60) * Number(hourlyRate) * 0.5).toFixed(2)) : 0;
+    const pricingDefaults = await getPricingDefaults(client);
+    const fallbackPricing = resolveBicyclePricing({
+      ownership_type: booking.ownership_type,
+      hourly_price: booking.hourly_price,
+      daily_price: booking.daily_price,
+      listing_hourly_price: booking.listing_hourly_price,
+      listing_daily_price: booking.listing_daily_price
+    }, pricingDefaults);
+    const hourlyRate = Number(booking.hourly_rate ?? fallbackPricing.hourlyRate);
+    const dailyRate = Number(booking.daily_rate ?? fallbackPricing.dailyRate);
+    const unlockFee = Number(booking.unlock_fee ?? fallbackPricing.unlockFee);
+    const fareCurrency = booking.fare_currency || pricingDefaults.currency;
+    const baseFare = calculateFare({ hourlyRate, dailyRate, unlockFee, durationMinutes });
+    const overdueFee = overdueMinutes > pricingDefaults.overdueMinutesThreshold
+      ? Number(((overdueMinutes / 60) * hourlyRate * 0.5).toFixed(2))
+      : 0;
     const fareAmount = Number((baseFare + overdueFee).toFixed(2));
 
     await client.query(
@@ -403,7 +450,7 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
        SET status='completed', completed_at=now(), return_station_id=$2,
          distance_km=$3, fare_amount=$4, is_overdue=$5, return_notes=$6
        WHERE id=$1`,
-      [bookingId, dropoffStationId, computedDistanceKm, fareAmount, overdueMinutes > 15, returnNotes]
+      [bookingId, dropoffStationId, computedDistanceKm, fareAmount, overdueMinutes > pricingDefaults.overdueMinutesThreshold, returnNotes]
     );
 
     const nextBikeStatus = needsMaintenance ? 'under_maintenance' : 'available';
@@ -464,9 +511,9 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
       const netAmount = Number((fareAmount - commissionAmount).toFixed(2));
 
       await client.query(
-        `INSERT INTO owner_earnings (owner_user_id, booking_id, listing_id, gross_amount, commission_amount, net_amount, commission_percent, status, available_date)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,'available',now())`,
-        [booking.owner_user_id, bookingId, booking.listing_id, fareAmount, commissionAmount, netAmount, commissionPercent]
+        `INSERT INTO owner_earnings (owner_user_id, booking_id, listing_id, gross_amount, commission_amount, net_amount, commission_percent, currency, status, available_date)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'available',now())`,
+        [booking.owner_user_id, bookingId, booking.listing_id, fareAmount, commissionAmount, netAmount, commissionPercent, fareCurrency]
       );
       await client.query(
         `UPDATE bicycle_listings SET total_rentals = total_rentals + 1, total_earnings = total_earnings + $2, updated_at = now() WHERE id = $1`,
@@ -493,7 +540,7 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
       userId,
       type: 'ride_completed',
       title: 'Ride completed',
-      message: `You rode ${computedDistanceKm} km in ${durationMinutes} min and avoided an estimated ${co2SavedKg} kg CO2. Fare: $${fareAmount.toFixed(2)}.`,
+      message: `You rode ${computedDistanceKm} km in ${durationMinutes} min and avoided an estimated ${co2SavedKg} kg CO2. Fare: ${fareCurrency} ${fareAmount.toFixed(2)}.`,
       metadata: { bookingId, rideId: ride.id, co2SavedKg, fareAmount },
       io
     }, client);
@@ -507,7 +554,7 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
     }, client);
 
     await client.query('COMMIT');
-    return { status: 'completed', ride, fareAmount, distanceKm: computedDistanceKm, durationMinutes, co2SavedKg };
+    return { status: 'completed', ride, fareAmount, fareCurrency, distanceKm: computedDistanceKm, durationMinutes, co2SavedKg };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     throw error;

@@ -11,15 +11,18 @@ import Search from 'lucide-react/dist/esm/icons/search.js';
 import Wrench from 'lucide-react/dist/esm/icons/wrench.js';
 import X from 'lucide-react/dist/esm/icons/x.js';
 import { api } from '../../lib/api.js';
+import { ConfirmDialog } from '../../components/FeedbackComponents.jsx';
 
 export function ManagerBookingsPanel() {
   const [bookings, setBookings] = useState([]);
   const [status, setStatus] = useState('');
   const [bookingType, setBookingType] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
     setError('');
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (status) params.set('status', status);
@@ -28,6 +31,8 @@ export function ManagerBookingsPanel() {
       setBookings(data.bookings || []);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setLoading(false);
     }
   }, [status, bookingType]);
 
@@ -55,11 +60,18 @@ export function ManagerBookingsPanel() {
             <option value="cancelled">Cancelled</option>
             <option value="rejected">Rejected</option>
           </select>
-          <button type="button" className="icon-button" onClick={load}><RefreshCw size={15} /></button>
+          <button type="button" className="icon-button" onClick={load} disabled={loading} aria-label="Refresh bookings"><RefreshCw size={15} /></button>
         </div>
       </div>
-      {error && <div className="station-alert">{error}</div>}
-      {!bookings.length ? (
+      {error && (
+        <div className="station-alert" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={load} disabled={loading} className="ml-3 font-bold underline">Retry</button>
+        </div>
+      )}
+      {loading ? (
+        <div className="station-empty" role="status">Loading bookings…</div>
+      ) : error ? null : !bookings.length ? (
         <div className="station-empty">No bookings match the selected filters.</div>
       ) : (
         <div className="overflow-x-auto">
@@ -100,9 +112,13 @@ export function ManagerUsersPanel({ currentUserId }) {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [targetUser, setTargetUser] = useState(null);
 
   const load = useCallback(async () => {
     setError('');
+    setLoading(true);
     try {
       const params = new URLSearchParams();
       if (search.trim()) params.set('search', search.trim());
@@ -111,17 +127,25 @@ export function ManagerUsersPanel({ currentUserId }) {
       setUsers(data.users || []);
     } catch (e) {
       setError(e.message);
+    } finally {
+      setLoading(false);
     }
   }, [search, roleFilter]);
 
   useEffect(() => { load(); }, [load]);
 
-  async function toggleActive(u) {
+  async function toggleActive() {
+    if (!targetUser) return;
+    setBusy(true);
+    setError('');
     try {
-      await api(`/manager/users/${u.id}/status`, { method: 'PATCH', body: JSON.stringify({ isActive: !u.is_active }) });
+      await api(`/manager/users/${targetUser.id}/status`, { method: 'PATCH', body: JSON.stringify({ isActive: !targetUser.is_active }) });
+      setTargetUser(null);
       await load();
     } catch (e) {
       setError(e.message);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -144,8 +168,17 @@ export function ManagerUsersPanel({ currentUserId }) {
           </select>
         </div>
       </div>
-      {error && <div className="station-alert">{error}</div>}
-      <div className="overflow-x-auto">
+      {error && (
+        <div className="station-alert" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={load} disabled={loading} className="ml-3 font-bold underline">Retry</button>
+        </div>
+      )}
+      {loading ? (
+        <div className="station-empty" role="status">Loading platform users…</div>
+      ) : error ? null : !users.length ? (
+        <div className="station-empty">No users match the selected search and role.</div>
+      ) : <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
           <thead className="border-b border-[#e7ece9] text-[10px] uppercase tracking-wider text-[#73838a]">
             <tr>
@@ -171,7 +204,7 @@ export function ManagerUsersPanel({ currentUserId }) {
                 </td>
                 <td className="py-2.5">
                   {u.id !== currentUserId && (
-                    <button type="button" onClick={() => toggleActive(u)} className="secondary-button !h-7 !px-2.5 !text-[11px]">
+                    <button type="button" onClick={() => setTargetUser(u)} disabled={busy} className="secondary-button !h-7 !px-2.5 !text-[11px]">
                       {u.is_active ? 'Suspend' : 'Activate'}
                     </button>
                   )}
@@ -180,7 +213,19 @@ export function ManagerUsersPanel({ currentUserId }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
+      <ConfirmDialog
+        open={Boolean(targetUser)}
+        title={targetUser?.is_active ? 'Suspend this account?' : 'Reactivate this account?'}
+        description={targetUser?.is_active
+          ? `Suspending ${targetUser.display_name} disables their account access.`
+          : `Reactivating ${targetUser?.display_name} restores their account access.`}
+        confirmLabel={targetUser?.is_active ? 'Suspend account' : 'Reactivate account'}
+        destructive={Boolean(targetUser?.is_active)}
+        busy={busy}
+        onCancel={() => setTargetUser(null)}
+        onConfirm={toggleActive}
+      />
     </section>
   );
 }
@@ -503,7 +548,7 @@ export function ManagerUsageTrackingPanel() {
   );
 }
 
-export function ManagerDemandPanel() {
+export function ManagerDemandPanel({ view = 'analytics' }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -518,12 +563,76 @@ export function ManagerDemandPanel() {
 
   useEffect(() => { load(); }, [load]);
 
+  if (error) {
+    return (
+      <section>
+        <div className="station-alert" role="alert">{error}</div>
+        <button type="button" className="secondary-button !h-9 !text-xs" onClick={load}><RefreshCw size={14} /> Retry</button>
+      </section>
+    );
+  }
+
+  if (!data) {
+    return (
+      <section>
+        <div className="station-empty" role="status">Loading demand data…</div>
+      </section>
+    );
+  }
+
+  if (view === 'prediction') {
+    return (
+      <div className="space-y-5">
+        <div className="flex justify-end">
+          <button type="button" className="icon-button" title="Refresh forecast" onClick={load}><RefreshCw size={15} /></button>
+        </div>
+        <div className="rounded-xl border border-[#dce8e0] bg-white px-4 py-3 text-xs text-[#526861]">
+          <strong className="text-[#173341]">Forecast data:</strong> {data.data_status?.note}
+          <span className="ml-1">Observed bookings: {data.data_status?.total_observed_bookings ?? 0}.</span>
+        </div>
+        <section className="dashboard-page-section">
+          <div className="dashboard-section-heading">
+            <div>
+              <h2>Next-day station estimates</h2>
+              <p>Stations without sufficient history are explicitly marked as low-confidence estimates.</p>
+            </div>
+            <span className="dashboard-data-badge">Deterministic estimate</span>
+          </div>
+          {!(data.predictions || []).length ? (
+            <div className="station-empty">No active station data is available for a forecast.</div>
+          ) : (
+            <div className="dashboard-table-wrap">
+              <table className="dashboard-data-table">
+                <thead><tr>
+                  <th>Station</th><th>7-day observed pickups</th><th>Estimated next-day demand</th><th>Confidence</th><th>Data source</th>
+                </tr></thead>
+                <tbody>{data.predictions.map((prediction) => (
+                  <tr key={prediction.station_id}>
+                    <td><strong>{prediction.station_name}</strong></td>
+                    <td>{prediction.observed_7d_pickups}</td>
+                    <td><strong>{Number(prediction.predicted_next_day_demand).toFixed(2)}</strong></td>
+                    <td><span className={`dashboard-status ${prediction.confidence_level === 'medium' ? 'is-info' : 'is-warning'}`}>{prediction.confidence_level.replaceAll('_', ' ')}</span></td>
+                    <td>{prediction.is_sample ? 'Hypothetical sample station' : 'Observed platform activity'}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        <section className="dashboard-methodology">
+          <h2>How this estimate is calculated</h2>
+          <p>For each active station, the API derives a 7-day daily average from observed pickups. With at least five observed bookings across the network, the estimate is the greater of that average and half the station target inventory. With less history, only the raw average is shown and confidence is marked insufficient.</p>
+          <p>Use this as an operational reference, not a guarantee of future demand. Sample stations are labeled and must not be interpreted as live locations.</p>
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-5">
-      {error && <div className="station-alert">{error}</div>}
-      {!data ? (
-        <div className="station-empty">Loading demand analytics...</div>
-      ) : (
+        <div className="flex justify-end">
+          <button type="button" className="icon-button" title="Refresh analytics" onClick={load}><RefreshCw size={15} /></button>
+        </div>
         <>
           <div className="rounded-xl border border-[#dce8e0] bg-[#f7faf8] px-4 py-3 text-xs text-[#24563e]">
             <strong>Data Status:</strong> {data.data_status?.note} (Observed bookings: {data.data_status?.total_observed_bookings ?? 0})
@@ -569,8 +678,10 @@ export function ManagerDemandPanel() {
             </section>
           </div>
 
-          <section className="rounded-2xl border border-[#e2e9e5] bg-white p-5">
-            <h2 className="text-base font-bold text-[#122b3a]">Station Demand & Deterministic Forecast</h2>
+          <section className="dashboard-page-section">
+            <div className="dashboard-section-heading">
+              <div><h2>Station demand</h2><p>Observed pickups and current inventory compared with the station target.</p></div>
+            </div>
             <div className="mt-3 overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#e7ece9] text-[10px] uppercase text-[#73838a]">
@@ -597,7 +708,6 @@ export function ManagerDemandPanel() {
             </div>
           </section>
         </>
-      )}
     </div>
   );
 }
@@ -847,6 +957,8 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
   const [commissionPercent, setCommissionPercent] = useState('15');
   const [platformFee, setPlatformFee] = useState('0');
   const [hourlyRate, setHourlyRate] = useState('2.50');
+  const [dailyRate, setDailyRate] = useState('18');
+  const [unlockFee, setUnlockFee] = useState('0.50');
   const [currency, setCurrency] = useState('INR');
   const [overdueMins, setOverdueMins] = useState('15');
   const [twoFa, setTwoFa] = useState(Boolean(user?.two_factor_enabled));
@@ -859,6 +971,8 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
       setPlatformFee(String(res.commission?.platform_fee_per_booking ?? 0));
       const p = res.settings?.pricing_defaults || {};
       setHourlyRate(String(p.platformHourlyRate ?? 2.5));
+      setDailyRate(String(p.platformDailyRate ?? 18));
+      setUnlockFee(String(p.platformUnlockFee ?? 0.5));
       setCurrency(p.currency || 'INR');
       setOverdueMins(String(p.overdueMinutesThreshold ?? 15));
     }).catch(() => {});
@@ -876,7 +990,8 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
           platformFeePerBooking: Number(platformFee),
           pricingDefaults: {
             platformHourlyRate: Number(hourlyRate),
-            platformUnlockFee: 0.5,
+            platformDailyRate: Number(dailyRate),
+            platformUnlockFee: Number(unlockFee),
             currency,
             overdueMinutesThreshold: Number(overdueMins)
           }
@@ -913,6 +1028,10 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
           <label className="block font-bold text-[#526861]">P2P Commission (%)<input type="number" min="0" max="50" step="0.5" value={commissionPercent} onChange={(e) => setCommissionPercent(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
           <label className="block font-bold text-[#526861]">Platform Fee per Booking<input type="number" min="0" step="0.5" value={platformFee} onChange={(e) => setPlatformFee(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
           <label className="block font-bold text-[#526861]">Default Platform Hourly Rate<input type="number" min="0" step="0.25" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block font-bold text-[#526861]">Default Platform Daily Rate<input type="number" min="0" step="0.25" value={dailyRate} onChange={(e) => setDailyRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
+            <label className="block font-bold text-[#526861]">Unlock Fee<input type="number" min="0" step="0.25" value={unlockFee} onChange={(e) => setUnlockFee(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
+          </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="block font-bold text-[#526861]">Currency<input value={currency} onChange={(e) => setCurrency(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
             <label className="block font-bold text-[#526861]">Overdue Grace (min)<input type="number" min="1" value={overdueMins} onChange={(e) => setOverdueMins(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>

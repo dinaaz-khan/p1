@@ -103,7 +103,8 @@ managerRouter.put('/settings', asyncRoute(async (req, res) => {
     platformFeePerBooking: z.coerce.number().min(0).max(100).optional(),
     pricingDefaults: z.object({
       platformHourlyRate: z.coerce.number().min(0),
-      platformUnlockFee: z.coerce.number().min(0),
+      platformDailyRate: z.coerce.number().min(0).optional(),
+      platformUnlockFee: z.coerce.number().min(0).optional(),
       currency: z.string().trim().min(3).max(5),
       overdueMinutesThreshold: z.coerce.number().int().min(1).max(1440)
     }).optional()

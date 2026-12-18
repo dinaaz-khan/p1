@@ -15,29 +15,38 @@ import RefreshCw from 'lucide-react/dist/esm/icons/refresh-cw.js';
 import Search from 'lucide-react/dist/esm/icons/search.js';
 import ShieldCheck from 'lucide-react/dist/esm/icons/shield-check.js';
 import Upload from 'lucide-react/dist/esm/icons/upload.js';
+import LayoutDashboard from 'lucide-react/dist/esm/icons/layout-dashboard.js';
+import CalendarCheck from 'lucide-react/dist/esm/icons/calendar-check.js';
+import History from 'lucide-react/dist/esm/icons/history.js';
+import FileText from 'lucide-react/dist/esm/icons/file-text.js';
+import UserRound from 'lucide-react/dist/esm/icons/user-round.js';
+import Settings from 'lucide-react/dist/esm/icons/settings.js';
 import { api, setAccessToken, uploadImages } from '../../lib/api.js';
-import { NotificationBell } from '../../components/NotificationBell.jsx';
+import { DashboardShell } from '../../components/DashboardShell.jsx';
+import { ConfirmDialog, Toast } from '../../components/FeedbackComponents.jsx';
 import { BikeDetailModal } from '../../components/BikeDetailModal.jsx';
 import { QrModal } from '../../components/QrModal.jsx';
 import { UserBicyclesPage } from '../bicycles/UserBicyclesPage.jsx';
 import { UserListingsPage } from '../listings/ListingsPage.jsx';
 import { UserStationsPage } from '../stations/StationsPages.jsx';
 
-const USER_SECTIONS = [
-  'Home',
-  'Rent a Bicycle',
-  'Give on Rent',
-  'My Bookings',
-  'My Listings',
-  'Reports',
-  'Ride History',
-  'Green Mobility',
-  'Profile'
-];
+const USER_SECTION_SLUGS = {
+  'Home': 'overview',
+  'Rent a Bicycle': 'find',
+  'Give on Rent': 'give',
+  'My Bookings': 'bookings',
+  'My Listings': 'listings',
+  'Ride History': 'rides',
+  'Reports': 'reports',
+  'Green Mobility': 'mobility',
+  'Profile': 'profile',
+  'Settings': 'settings'
+};
 
-export function UserDashboard({ user, onUserUpdate }) {
+export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' }) {
   const navigate = useNavigate();
-  const [section, setSection] = useState('Home');
+  const initialName = Object.entries(USER_SECTION_SLUGS).find(([, slug]) => slug === initialSection)?.[0] || 'Home';
+  const [section, setSection] = useState(initialName);
   const [position, setPosition] = useState(null);
   const [geoMessage, setGeoMessage] = useState('');
 
@@ -47,10 +56,12 @@ export function UserDashboard({ user, onUserUpdate }) {
   // Discovery state
   const [discoverMode, setDiscoverMode] = useState('bicycles'); // 'bicycles' | 'stations'
   const [discoveredBikes, setDiscoveredBikes] = useState([]);
+  const [discoveryLoading, setDiscoveryLoading] = useState(true);
+  const [discoveryError, setDiscoveryError] = useState('');
   const [discoverFilters, setDiscoverFilters] = useState({
     q: '',
     bicycleType: '',
-    ownershipType: '',
+    ownershipType: 'platform',
     maxPrice: ''
   });
   const [selectedBike, setSelectedBike] = useState(null);
@@ -78,6 +89,9 @@ export function UserDashboard({ user, onUserUpdate }) {
   const [profileName, setProfileName] = useState(user.display_name || '');
   const [profileEmail, setProfileEmail] = useState(user.email || '');
   const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(false);
+  const [sessionsError, setSessionsError] = useState('');
+  const [confirmRevokeSessions, setConfirmRevokeSessions] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -86,14 +100,15 @@ export function UserDashboard({ user, onUserUpdate }) {
   const loadCore = useCallback(async () => {
     try {
       const geoQuery = position ? `?latitude=${position.latitude}&longitude=${position.longitude}` : '';
-      const [dash, bks, rds, sts, rpts, sust, payCfg] = await Promise.all([
+      const [dash, bks, rds, sts, rpts, sust, payCfg, bikes] = await Promise.all([
         api(`/users/dashboard${geoQuery}`),
         api('/bookings/mine'),
         api('/rides/mine'),
         api('/stations'),
         api('/reports/mine'),
         api('/user/sustainability'),
-        api('/payments/config').catch(() => ({ configured: false }))
+        api('/payments/config').catch(() => ({ configured: false })),
+        api('/bicycles?availability=all')
       ]);
       setDashData(dash);
       setBookings(bks.bookings || []);
@@ -102,12 +117,15 @@ export function UserDashboard({ user, onUserUpdate }) {
       setReports(rpts.reports || []);
       setSustainability(sust.stats || null);
       setPaymentConfig(payCfg);
+      setAllBicycles(bikes.bicycles || []);
     } catch (e) {
       setError(e.message);
     }
   }, [position]);
 
   const loadDiscovery = useCallback(async () => {
+    setDiscoveryLoading(true);
+    setDiscoveryError('');
     try {
       const params = new URLSearchParams();
       if (discoverFilters.q.trim()) params.set('q', discoverFilters.q.trim());
@@ -120,9 +138,10 @@ export function UserDashboard({ user, onUserUpdate }) {
       }
       const res = await api(`/bicycles?${params}`);
       setDiscoveredBikes(res.bicycles || []);
-      setAllBicycles(res.bicycles || []);
-    } catch {
-      // ignore
+    } catch (e) {
+      setDiscoveryError(e.message);
+    } finally {
+      setDiscoveryLoading(false);
     }
   }, [discoverFilters, position]);
 
@@ -134,11 +153,22 @@ export function UserDashboard({ user, onUserUpdate }) {
     loadDiscovery();
   }, [loadDiscovery]);
 
-  useEffect(() => {
-    if (section === 'Profile') {
-      api('/auth/sessions').then((r) => setSessions(r.sessions || [])).catch(() => {});
+  const loadSessions = useCallback(async () => {
+    setSessionsLoading(true);
+    setSessionsError('');
+    try {
+      const result = await api('/auth/sessions');
+      setSessions(result.sessions || []);
+    } catch (err) {
+      setSessionsError(err.message);
+    } finally {
+      setSessionsLoading(false);
     }
-  }, [section]);
+  }, []);
+
+  useEffect(() => {
+    if (section === 'Settings') loadSessions();
+  }, [section, loadSessions]);
 
   function requestLocation() {
     setGeoMessage('');
@@ -328,6 +358,7 @@ export function UserDashboard({ user, onUserUpdate }) {
   }
 
   async function revokeAllSessions() {
+    setError('');
     setBusy(true);
     try {
       await api('/auth/sessions/revoke-all', { method: 'POST' });
@@ -353,63 +384,64 @@ export function UserDashboard({ user, onUserUpdate }) {
   const nearbyStations = dashData?.nearbyStations || [];
   const recentActivity = dashData?.recentActivity || [];
 
+  useEffect(() => {
+    const name = Object.entries(USER_SECTION_SLUGS).find(([, slug]) => slug === initialSection)?.[0];
+    if (name) setSection(name);
+  }, [initialSection]);
+
+  function navigateSection(name) {
+    setSection(name);
+    setError('');
+    setNotice('');
+    navigate(`/dashboard/${USER_SECTION_SLUGS[name] || 'overview'}`);
+  }
+
+  const userNavGroups = [
+    { label: 'Overview', items: [{ id: 'Home', label: 'Dashboard', icon: LayoutDashboard }] },
+    { label: 'Bicycle services', items: [
+      { id: 'Rent a Bicycle', label: 'Find a Bicycle', icon: MapPin },
+      { id: 'Give on Rent', label: 'Give My Bicycle on Rent', icon: Bike },
+      { id: 'My Bookings', label: 'My Bookings', icon: CalendarCheck },
+      { id: 'My Listings', label: 'My Listings', icon: FileText }
+    ] },
+    { label: 'My activity', items: [
+      { id: 'Ride History', label: 'Ride History', icon: History },
+      { id: 'Reports', label: 'Reports', icon: ShieldCheck },
+      { id: 'Green Mobility', label: 'Green Mobility', icon: Leaf }
+    ] },
+    { label: 'Account', items: [
+      { id: 'Profile', label: 'Profile', icon: UserRound },
+      { id: 'Settings', label: 'Settings', icon: Settings },
+      { id: '__logout__', label: 'Logout', icon: LogOut }
+    ] }
+  ];
+
   return (
-    <div className="min-h-screen bg-[#f7f8f6] text-[#122b3a]">
-      {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-[#e1e8e4] bg-white/95 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-          <div className="flex items-center gap-3">
-            <Link to="/" className="brand">
-              <span className="brand-icon"><Bike size={20} /></span> VeloCity
-            </Link>
-          </div>
-
-          <nav className="flex flex-1 items-center justify-start gap-1 overflow-x-auto py-1 lg:justify-center">
-            {USER_SECTIONS.map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => { setSection(item); setError(''); setNotice(''); }}
-                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  section === item
-                    ? 'bg-[#e8f2eb] font-bold text-[#26784f]'
-                    : 'text-[#55716a] hover:bg-[#f2f6f3]'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2.5">
-            <NotificationBell />
-            <span className="hidden items-center gap-2 rounded-full bg-[#f3f6f4] px-3 py-1.5 text-xs font-bold sm:inline-flex">
-              {user.display_name}
-              <small className="rounded-full bg-[#e3f1e8] px-2 py-0.5 text-[9px] uppercase tracking-wider text-[#26784f]">Member</small>
-            </span>
-            <button type="button" onClick={signOut} className="inline-flex items-center gap-1 rounded-lg border border-[#dce5e0] bg-white px-2.5 py-1.5 text-xs font-bold text-[#46755c] hover:bg-[#f3f6f4]">
-              <LogOut size={14} /> <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 space-y-6">
+    <DashboardShell
+      role="user"
+      groups={userNavGroups}
+      activeId={section}
+      onNavigate={(id) => navigateSection(id)}
+      onSignOut={signOut}
+      user={user}
+      breadcrumbs={['VeloCity', section]}
+    >
+      <div className="space-y-6">
         {error && <div className="rounded-xl border border-[#f5c7be] bg-[#fff0ed] px-4 py-3 text-xs font-semibold text-[#a34231]">{error}</div>}
-        {notice && <div className="rounded-xl border border-[#b9dfc6] bg-[#e9f5ed] px-4 py-3 text-xs font-semibold text-[#21633e]">{notice}</div>}
+        <Toast message={notice} tone="success" onClose={() => setNotice('')} />
 
         {/* 1. HOME */}
         {section === 'Home' && (
           <div className="space-y-6">
-            <section className="rounded-2xl border border-[#dce8e0] bg-white p-6 shadow-xs sm:p-8">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+            <section className="rounded-xl border border-[#dde7e1] bg-white p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-5">
                 <div>
-                  <span className="eyebrow">SMART NEIGHBOURHOOD MOBILITY</span>
-                  <h1 className="mt-2 text-3xl font-bold tracking-tight text-[#122b3a] sm:text-4xl">
-                    Good to have you here, {user.display_name.split(' ')[0]}.
+                  <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#739684]">Overview</span>
+                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#122b3a] sm:text-3xl">
+                    Welcome back, {user.display_name?.split(' ')[0] || 'Member'}
                   </h1>
-                  <p className="mt-2 max-w-xl text-sm text-[#617775]">
-                    Discover nearby platform bicycles, share your personal bike, and track every greener kilometre.
+                  <p className="mt-1 text-xs text-[#617775]">
+                    {new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
                   </p>
                   {geoMessage && <p className="mt-2 text-xs font-semibold text-[#26784f]">{geoMessage}</p>}
                 </div>
@@ -419,16 +451,16 @@ export function UserDashboard({ user, onUserUpdate }) {
               </div>
 
               <div className="mt-6 flex flex-wrap gap-3">
-                <button type="button" onClick={() => setSection('Rent a Bicycle')} className="primary-button !h-11 !text-xs">
+                <button type="button" onClick={() => navigateSection('Rent a Bicycle')} className="primary-button !h-11 !text-xs">
                   <MapPin size={16} /> Find a bicycle <ArrowRight size={15} />
                 </button>
-                <button type="button" onClick={() => setSection('Give on Rent')} className="secondary-button !h-11 !text-xs">
+                <button type="button" onClick={() => navigateSection('Give on Rent')} className="secondary-button !h-11 !text-xs">
                   <Bike size={16} /> Give my bicycle on rent
                 </button>
-                <button type="button" onClick={() => setSection('My Bookings')} className="secondary-button !h-11 !text-xs">
+                <button type="button" onClick={() => navigateSection('My Bookings')} className="secondary-button !h-11 !text-xs">
                   My Bookings
                 </button>
-                <button type="button" onClick={() => setSection('Reports')} className="secondary-button !h-11 !text-xs">
+                <button type="button" onClick={() => navigateSection('Reports')} className="secondary-button !h-11 !text-xs">
                   Report an issue
                 </button>
               </div>
@@ -466,7 +498,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                     <h2 className="text-base font-bold text-[#122b3a]">Nearby Stations</h2>
                     <p className="text-xs text-[#73838a]">Live capacity and availability</p>
                   </div>
-                  <button type="button" onClick={() => { setSection('Rent a Bicycle'); setDiscoverMode('stations'); }} className="text-xs font-bold text-[#26784f] hover:underline">
+                  <button type="button" onClick={() => { navigateSection('Rent a Bicycle'); setDiscoverMode('stations'); }} className="text-xs font-bold text-[#26784f] hover:underline">
                     Open station map →
                   </button>
                 </div>
@@ -489,7 +521,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                         </div>
                         <button
                           type="button"
-                          onClick={() => { setSection('Rent a Bicycle'); setDiscoverMode('stations'); }}
+                          onClick={() => { navigateSection('Rent a Bicycle'); setDiscoverMode('stations'); }}
                           className="secondary-button !h-8 !px-3 !text-[11px]"
                         >
                           Select
@@ -534,7 +566,7 @@ export function UserDashboard({ user, onUserUpdate }) {
               <div>
                 <span className="eyebrow">DISCOVERY & BOOKING</span>
                 <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#122b3a]">Rent a bicycle</h1>
-                <p className="text-xs text-[#617775]">Browse platform station bicycles and approved peer-to-peer listings.</p>
+                <p className="text-xs text-[#617775]">Browse platform-managed bicycles. Approved peer-to-peer listings are available through the source filter.</p>
               </div>
               <div className="flex rounded-xl border border-[#dce5e0] bg-white p-1">
                 <button
@@ -542,7 +574,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                   onClick={() => setDiscoverMode('bicycles')}
                   className={`rounded-lg px-3 py-1.5 text-xs font-bold ${discoverMode === 'bicycles' ? 'bg-[#26784f] text-white' : 'text-[#55716a]'}`}
                 >
-                  All Bicycles ({discoveredBikes.length})
+                  Bicycles ({discoveredBikes.length})
                 </button>
                 <button
                   type="button"
@@ -576,9 +608,8 @@ export function UserDashboard({ user, onUserUpdate }) {
                     onChange={(e) => setDiscoverFilters((f) => ({ ...f, ownershipType: e.target.value }))}
                     className="h-10 rounded-lg border border-[#dce5e0] bg-white px-3 text-xs"
                   >
-                    <option value="">All sources (Platform + P2P)</option>
-                    <option value="platform">Platform Stations</option>
-                    <option value="user">Peer-to-Peer Owners</option>
+                    <option value="platform">Platform inventory</option>
+                    <option value="user">Peer-to-peer listings</option>
                   </select>
                   <select
                     value={discoverFilters.bicycleType}
@@ -594,7 +625,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                       type="number"
                       min="0"
                       step="0.5"
-                      placeholder="Max $/hr"
+                      placeholder="Max price/hr"
                       value={discoverFilters.maxPrice}
                       onChange={(e) => setDiscoverFilters((f) => ({ ...f, maxPrice: e.target.value }))}
                       className="h-10 w-full rounded-lg border border-[#dce5e0] px-3 text-xs"
@@ -605,22 +636,52 @@ export function UserDashboard({ user, onUserUpdate }) {
                   </div>
                 </form>
 
-                {!discoveredBikes.length ? (
+                {discoveryError && (
+                  <div className="station-alert flex flex-wrap items-center justify-between gap-3" role="alert">
+                    <span>{discoveryError}</span>
+                    <button type="button" className="secondary-button !h-8 !px-3 !text-xs" onClick={loadDiscovery}>
+                      Retry
+                    </button>
+                  </div>
+                )}
+
+                {discoveryLoading ? (
+                  <div className="station-empty" role="status">Loading available bicycles...</div>
+                ) : discoveryError ? null : !discoveredBikes.length ? (
                   <div className="station-empty">
-                    No available bicycles match those filters right now. Try switching to <strong>Stations & Smart Map</strong> to check 10-minute expected returns and nearby stations.
+                    {discoverFilters.ownershipType === 'user'
+                      ? 'No approved peer-to-peer listings are available for those filters.'
+                      : 'No platform bicycles are currently available for those filters.'}{' '}
+                    Try changing the filters or switch to <strong>Stations & Smart Map</strong> to explore station availability.
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
                     {discoveredBikes.map((bike) => (
-                      <article key={bike.id} className="flex flex-col justify-between rounded-2xl border border-[#e2e9e5] bg-white p-5 shadow-xs transition hover:border-[#56a174]">
+                      <article key={bike.id} className="flex flex-col justify-between overflow-hidden rounded-2xl border border-[#e2e9e5] bg-white shadow-xs transition hover:border-[#56a174]">
                         <div>
+                          <div className="relative flex h-44 items-center justify-center overflow-hidden bg-[#edf4ef]">
+                            {Array.isArray(bike.images) && bike.images[0] ? (
+                              <img src={bike.images[0]} alt={bike.name} loading="lazy" className="h-full w-full object-cover" />
+                            ) : (
+                              <div className="flex flex-col items-center gap-2 text-[#40815c]" aria-label="Bicycle image unavailable">
+                                <Bike size={42} strokeWidth={1.4} />
+                                <span className="text-[10px] font-semibold uppercase tracking-wider">Photo not provided</span>
+                              </div>
+                            )}
+                            {bike.is_sample && (
+                              <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-[10px] font-bold text-[#7b5b13] shadow-sm">
+                                Sample bicycle
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-5">
                           <div className="flex items-start justify-between gap-2">
                             <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
                               bike.ownership_type === 'platform' ? 'bg-[#e8f4ec] text-[#26784f]' : 'bg-[#eef2ff] text-[#3730a3]'
                             }`}>
                               {bike.ownership_type === 'platform' ? 'Platform Station' : 'Peer-to-Peer'}
                             </span>
-                            <span className="text-xs font-bold text-[#122b3a]">${Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr</span>
+                            <span className="text-xs font-bold text-[#122b3a]">{bike.currency || 'INR'} {Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr</span>
                           </div>
                           <h3 className="mt-3 text-base font-bold text-[#122b3a]">{bike.name}</h3>
                           <p className="text-xs text-[#6d7f7c]">
@@ -628,20 +689,33 @@ export function UserDashboard({ user, onUserUpdate }) {
                           </p>
                           <div className="mt-3 flex items-center gap-1.5 text-xs text-[#526861]">
                             <MapPin size={14} className="shrink-0 text-[#26784f]" />
-                            <span className="truncate">{bike.station_name || bike.pickup_location}</span>
+                            <span>{bike.station_name || bike.pickup_location || 'Location unavailable'}{bike.station_address ? ` · ${bike.station_address}` : ''}</span>
                           </div>
                           {bike.distance_m != null && (
                             <div className="mt-1 text-[11px] font-semibold text-[#26784f]">
                               {(bike.distance_m / 1000).toFixed(1)} km away
                             </div>
                           )}
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold uppercase ${
+                              bike.status === 'available' ? 'bg-[#e8f4ec] text-[#26784f]' : 'bg-[#fff4e5] text-[#9a5b13]'
+                            }`}>
+                              {bike.status === 'available' ? 'Available' : bike.status.replace('_', ' ')}
+                            </span>
+                            {bike.station_is_sample && (
+                              <span className="text-[10px] font-semibold text-[#8a6c29]">
+                                Sample location{bike.station_sample_label ? ` · ${bike.station_sample_label}` : ''}
+                              </span>
+                            )}
+                          </div>
+                          </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => setSelectedBike(bike)}
-                          className="primary-button mt-4 !h-9 w-full !text-xs"
+                          className="primary-button mx-5 mb-5 mt-0 !h-9 !text-xs"
                         >
-                          View details & Book
+                          {bike.ownership_type === 'platform' ? 'Rent Now' : 'Request to Rent'}
                         </button>
                       </article>
                     ))}
@@ -654,7 +728,7 @@ export function UserDashboard({ user, onUserUpdate }) {
 
         {/* 3. GIVE ON RENT */}
         {section === 'Give on Rent' && (
-          <UserBicyclesPage embedded onNavigateToListings={() => setSection('My Listings')} />
+          <UserBicyclesPage embedded onNavigateToListings={() => navigateSection('My Listings')} />
         )}
 
         {/* 4. MY LISTINGS */}
@@ -697,7 +771,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                           </span>
                         </div>
                         <p className="mt-1 text-xs text-[#617775]">
-                          {b.pickup_station || 'Pickup'} → {b.return_station || 'Return'} · Est. {b.estimated_duration_minutes} min · Fare: ${Number(b.fare_amount ?? b.estimated_fare ?? 0).toFixed(2)}
+                          {b.pickup_station || 'Pickup'} → {b.return_station || 'Return'} · Est. {b.estimated_duration_minutes} min · Fare: {b.fare_currency || 'INR'} {Number(b.fare_amount ?? b.estimated_fare ?? 0).toFixed(2)}
                         </p>
                         <small className="text-[11px] text-[#8a9995]">
                           Reserved: {new Date(b.reserved_at).toLocaleString()}
@@ -776,7 +850,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                       <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-[#edf1ee] pt-3">
                         {paymentConfig.configured ? (
                           <button type="button" disabled={busy} onClick={() => initiatePayment(b)} className="primary-button !h-8 !px-3 !text-xs">
-                            <CreditCard size={14} /> Pay ${Number(b.fare_amount ?? b.estimated_fare ?? 0).toFixed(2)} (Razorpay Test)
+                            <CreditCard size={14} /> Pay {b.fare_currency || 'INR'} {Number(b.fare_amount ?? b.estimated_fare ?? 0).toFixed(2)} (Razorpay Test)
                           </button>
                         ) : (
                           <span className="text-[11px] text-[#73838a]">
@@ -935,7 +1009,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                         <td className="py-3 pr-4 text-[#526861]">{r.pickup_station || 'P2P'} → {r.dropoff_station || 'P2P'}</td>
                         <td className="py-3 pr-4">{r.duration_minutes ?? 0} min</td>
                         <td className="py-3 pr-4">{Number(r.distance_km || 0).toFixed(2)} km</td>
-                        <td className="py-3 pr-4 font-semibold">${Number(r.fare_amount || 0).toFixed(2)}</td>
+                        <td className="py-3 pr-4 font-semibold">{r.fare_currency || 'INR'} {Number(r.fare_amount || 0).toFixed(2)}</td>
                         <td className="py-3 pr-4 font-semibold text-[#26784f]">{Number(r.co2_saved_kg || 0).toFixed(2)} kg</td>
                         <td className="py-3 text-[#73838a]">{r.actual_dropoff_time ? new Date(r.actual_dropoff_time).toLocaleString() : '—'}</td>
                       </tr>
@@ -1007,7 +1081,7 @@ export function UserDashboard({ user, onUserUpdate }) {
 
         {/* 9. PROFILE */}
         {section === 'Profile' && (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <div className="max-w-2xl">
             <section className="rounded-2xl border border-[#e2e9e5] bg-white p-6">
               <span className="eyebrow">ACCOUNT PROFILE</span>
               <h2 className="mt-1 text-xl font-bold text-[#122b3a]">Your details</h2>
@@ -1029,34 +1103,50 @@ export function UserDashboard({ user, onUserUpdate }) {
                 </button>
               </form>
             </section>
+          </div>
+        )}
 
+        {section === 'Settings' && (
+          <div className="max-w-3xl space-y-4">
             <section className="rounded-2xl border border-[#e2e9e5] bg-white p-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <span className="eyebrow">SECURITY</span>
-                  <h2 className="mt-1 text-xl font-bold text-[#122b3a]">Active Sessions</h2>
+                  <h1 className="mt-1 text-xl font-bold text-[#122b3a]">Account security</h1>
+                  <p className="mt-1 text-xs text-[#617775]">Review sessions connected to your VeloCity account.</p>
                 </div>
-                <button type="button" onClick={revokeAllSessions} disabled={busy} className="secondary-button !h-9 !px-3 !text-xs">
+                <button type="button" onClick={() => setConfirmRevokeSessions(true)} disabled={busy || sessionsLoading || !sessions.some((session) => !session.revoked_at)} className="secondary-button !h-9 !px-3 !text-xs">
                   <ShieldCheck size={14} /> Revoke all sessions
                 </button>
               </div>
-              <div className="mt-4 max-h-64 space-y-2 overflow-y-auto">
-                {sessions.map((s) => (
-                  <div key={s.id} className="rounded-xl border border-[#edf1ee] p-3 text-xs">
-                    <div className="flex justify-between font-bold text-[#122b3a]">
-                      <span className="truncate max-w-[240px]">{s.user_agent || 'Web session'}</span>
-                      <span className={s.revoked_at ? 'text-[#a34231]' : 'text-[#26784f]'}>{s.revoked_at ? 'Revoked' : 'Active'}</span>
-                    </div>
-                    <div className="mt-1 text-[10px] text-[#8a9995]">
-                      Created: {new Date(s.created_at).toLocaleString()} · Expires: {new Date(s.expires_at).toLocaleDateString()}
-                    </div>
+              <div className="mt-4 space-y-2">
+                {sessionsLoading ? (
+                  <p className="station-empty" role="status">Loading account sessions…</p>
+                ) : sessionsError ? (
+                  <div className="space-y-2">
+                    <div className="station-alert" role="alert">{sessionsError}</div>
+                    <button type="button" onClick={loadSessions} className="secondary-button !h-9 !text-xs"><RefreshCw size={14} /> Retry</button>
                   </div>
-                ))}
+                ) : !sessions.length ? (
+                  <p className="station-empty">No account sessions found.</p>
+                ) : (
+                  sessions.map((s) => (
+                    <div key={s.id} className="rounded-xl border border-[#edf1ee] p-3 text-xs">
+                      <div className="flex flex-wrap justify-between gap-2 font-bold text-[#122b3a]">
+                        <span className="max-w-full truncate sm:max-w-[70%]">{s.user_agent || 'Web session'}</span>
+                        <span className={s.revoked_at ? 'text-[#a34231]' : 'text-[#26784f]'}>{s.revoked_at ? 'Revoked' : 'Active'}</span>
+                      </div>
+                      <div className="mt-1 text-[10px] text-[#8a9995]">
+                        Created: {new Date(s.created_at).toLocaleString()} · Expires: {new Date(s.expires_at).toLocaleDateString()}
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
             </section>
           </div>
         )}
-      </main>
+      </div>
 
       {selectedBike && (
         <BikeDetailModal
@@ -1070,7 +1160,7 @@ export function UserDashboard({ user, onUserUpdate }) {
                 ? 'Rental request sent to owner! You will be notified once accepted.'
                 : `Bicycle reserved! Use QR code ${booking.qr_token} to unlock.`
             );
-            setSection('My Bookings');
+            navigateSection('My Bookings');
             await loadCore();
             await loadDiscovery();
           }}
@@ -1080,6 +1170,16 @@ export function UserDashboard({ user, onUserUpdate }) {
       {qrModalBookingId && (
         <QrModal bookingId={qrModalBookingId} onClose={() => setQrModalBookingId(null)} />
       )}
-    </div>
+      <ConfirmDialog
+        open={confirmRevokeSessions}
+        title="Revoke all account sessions?"
+        description="This signs you out on all devices, including this one. You will need to sign in again."
+        confirmLabel="Revoke sessions"
+        destructive
+        busy={busy}
+        onCancel={() => setConfirmRevokeSessions(false)}
+        onConfirm={revokeAllSessions}
+      />
+    </DashboardShell>
   );
 }

@@ -31,6 +31,7 @@ const bicycleFields = z.object({
   description: z.string().trim().max(2000).optional(),
   condition: z.enum(['excellent', 'good', 'fair', 'poor']).optional(),
   images: z.array(z.string().min(1).max(1000)).max(6).optional(),
+  ageYears: z.coerce.number().int().min(0).max(100).optional().nullable(),
   hourlyPrice: z.coerce.number().min(0).optional().nullable(),
   dailyPrice: z.coerce.number().min(0).optional().nullable(),
   pickupLocation: z.string().trim().min(3).max(500).optional(),
@@ -39,6 +40,7 @@ const bicycleFields = z.object({
   stationId: uuid.optional().nullable(),
   status: z.enum(['available', 'reserved', 'in_ride', 'under_maintenance', 'unavailable', 'stolen']).optional()
 });
+const userBicycleFields = bicycleFields.omit({ hourlyPrice: true, dailyPrice: true, rentalConditions: true });
 
 // Public / user discovery routes
 bicyclesRouter.get('/', rateLimitStandard, asyncRoute(async (req, res) => {
@@ -146,10 +148,7 @@ userBicyclesRouter.get('/:id', asyncRoute(async (req, res) => {
 }));
 
 userBicyclesRouter.post('/', asyncRoute(async (req, res) => {
-  const parsed = bicycleFields.refine(
-    (data) => data.hourlyPrice != null || data.dailyPrice != null,
-    { message: 'Personal bicycles must specify hourly or daily rental pricing' }
-  ).refine(
+  const parsed = userBicycleFields.refine(
     (data) => !data.stationId,
     { message: 'User-owned bicycles cannot be assigned to platform stations' }
   ).safeParse(req.body);
@@ -159,7 +158,7 @@ userBicyclesRouter.post('/', asyncRoute(async (req, res) => {
 
 const userUpdateHandler = asyncRoute(async (req, res) => {
   if (!uuid.safeParse(req.params.id).success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Invalid bicycle id' } });
-  const parsed = bicycleFields.partial().refine(
+  const parsed = userBicycleFields.partial().refine(
     (data) => !data.stationId,
     { message: 'User-owned bicycles cannot be assigned to platform stations' }
   ).safeParse(req.body);

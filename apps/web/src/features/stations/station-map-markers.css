@@ -1,0 +1,38 @@
+.station-discovery-pin-icon {
+  border: 0;
+  background: transparent;
+}
+
+.station-discovery-pin {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border: 2px solid #fff;
+  border-radius: 50% 50% 50% 0;
+  background: #d84a40;
+  box-shadow: 0 3px 9px #122b3a55;
+  color: #fff;
+  transform: rotate(-45deg);
+  transition: transform 160ms ease, background-color 160ms ease;
+}
+
+.station-discovery-pin > span {
+  font-size: 11px;
+  font-weight: 800;
+  transform: rotate(45deg);
+}
+
+.station-discovery-pin-selected {
+  background: #a9342c;
+  transform: rotate(-45deg) scale(1.12);
+}
+
+.legend-pin {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50% 50% 50% 0;
+  background: #d84a40;
+  transform: rotate(-45deg);
+}

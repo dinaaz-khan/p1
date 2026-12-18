@@ -43,6 +43,9 @@ export function UserStationsPage({ embedded = false }) {
   const [bicycles, setBicycles] = useState([]);
   const [bicycleId, setBicycleId] = useState('');
   const [smartAvail, setSmartAvail] = useState(null);
+  const [bookingQuote, setBookingQuote] = useState(null);
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [quoteError, setQuoteError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -73,6 +76,31 @@ export function UserStationsPage({ embedded = false }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    let active = true;
+    if (!bicycleId) {
+      setBookingQuote(null);
+      setQuoteError('');
+      setQuoteLoading(false);
+      return () => { active = false; };
+    }
+
+    setBookingQuote(null);
+    setQuoteError('');
+    setQuoteLoading(true);
+    api('/bookings/quote', {
+      method: 'POST',
+      body: JSON.stringify({ bicycleId, estimatedDurationMinutes: durationMinutes })
+    }).then((result) => {
+      if (active) setBookingQuote(result);
+    }).catch((err) => {
+      if (active) setQuoteError(err.message);
+    }).finally(() => {
+      if (active) setQuoteLoading(false);
+    });
+    return () => { active = false; };
+  }, [bicycleId, durationMinutes]);
 
   async function choosePickup(station) {
     setSelected(station);
@@ -107,7 +135,7 @@ export function UserStationsPage({ embedded = false }) {
           estimatedDurationMinutes: Number(durationMinutes)
         })
       });
-      setMessage(`Bicycle reserved! Booking reference: ${result.booking.id}. Unlock QR code: ${result.booking.qr_token}`);
+      setMessage(`Bicycle reserved! Estimated fare: ${bookingQuote.currency} ${Number(bookingQuote.estimatedFare).toFixed(2)}. Booking reference: ${result.booking.id}. Unlock QR code: ${result.booking.qr_token}`);
       await load();
       const refreshed = await api(`/stations/${selected.id}`);
       setSelected(refreshed.station);
@@ -228,10 +256,16 @@ export function UserStationsPage({ embedded = false }) {
               <span>OpenStreetMap · PostGIS approximate distance</span>
             </div>
           </div>
-          <StationMap stations={stations} userPosition={position} onSelectStation={choosePickup} />
+          <StationMap
+            stations={stations}
+            userPosition={position}
+            onSelectStation={choosePickup}
+            selectedStationId={selected?.id}
+            discoveryMarkers
+          />
           <div className="map-legend">
-            <span><i className="legend-green" />Bicycles available</span>
-            <span><i className="legend-orange" />No available bicycles</span>
+            <span><i className="legend-pin" />Station marker</span>
+            <span>Pin number shows currently available bicycles</span>
           </div>
         </section>
       </div>
@@ -243,6 +277,16 @@ export function UserStationsPage({ embedded = false }) {
               <span className="eyebrow">SELECTED STATION</span>
               <h2>{selected.name}</h2>
               <span>{selected.address}</span>
+              <span className={`mt-2 inline-flex w-fit rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                selected.available_count > 0 ? 'bg-[#e8f4ec] text-[#26784f]' : 'bg-[#fff4e5] text-[#9a5b13]'
+              }`}>
+                {selected.is_active
+                  ? selected.available_count > 0
+                    ? `${selected.available_count} bicycles available`
+                    : 'No bicycles available'
+                  : 'Station unavailable'}
+              </span>
+              {selected.is_sample && <small className="sample-tag">Sample location · {selected.sample_label}</small>}
             </div>
             <button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="Close pickup selection"><X size={17} /></button>
           </div>
@@ -300,7 +344,7 @@ export function UserStationsPage({ embedded = false }) {
                   <option value="">Choose a bicycle</option>
                   {bicycles.map((bike) => (
                     <option key={bike.id} value={bike.id}>
-                      {bike.name}{bike.serial_number ? ` · ${bike.serial_number}` : ''} (${Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr)
+                      {bike.name}{bike.serial_number ? ` · ${bike.serial_number}` : ''} ({bike.currency || 'INR'} {Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr)
                     </option>
                   ))}
                 </select>
@@ -324,7 +368,12 @@ export function UserStationsPage({ embedded = false }) {
                   <option value={240}>4 hours</option>
                 </select>
               </label>
-              <button type="button" disabled={!bicycleId || !returnStationId || busy} className="primary-button" onClick={reserve}>
+              <div className="self-center text-xs text-[#526861]" aria-live="polite">
+                {quoteLoading ? 'Calculating estimate…' : bookingQuote
+                  ? <>Estimated fare: <strong>{bookingQuote.currency} {Number(bookingQuote.estimatedFare).toFixed(2)}</strong></>
+                  : quoteError ? <span className="text-[#a34231]">{quoteError}</span> : 'Select a bicycle for an estimate.'}
+              </div>
+              <button type="button" disabled={!bicycleId || !returnStationId || busy || quoteLoading || !bookingQuote} className="primary-button" onClick={reserve}>
                 {busy ? 'Reserving…' : 'Reserve bicycle'} <Bike size={16} />
               </button>
               <small>Availability and return dock capacity are verified transactionally in PostgreSQL.</small>
@@ -344,9 +393,7 @@ const blankManagerBike = {
   description: '',
   condition: 'good',
   stationId: '',
-  serialNumber: '',
-  hourlyPrice: '2.50',
-  dailyPrice: '18.00'
+  serialNumber: ''
 };
 
 export function ManagerBicyclesPage({ embedded = false }) {
@@ -393,9 +440,7 @@ export function ManagerBicyclesPage({ embedded = false }) {
       description: bike.description || '',
       condition: bike.condition || 'good',
       stationId: bike.station_id || '',
-      serialNumber: bike.serial_number || '',
-      hourlyPrice: bike.hourly_price ?? '2.50',
-      dailyPrice: bike.daily_price ?? '18.00'
+      serialNumber: bike.serial_number || ''
     });
     setShowForm(true);
     setError('');
@@ -410,9 +455,7 @@ export function ManagerBicyclesPage({ embedded = false }) {
       const payload = {
         ...form,
         stationId: form.stationId || null,
-        serialNumber: form.serialNumber || undefined,
-        hourlyPrice: form.hourlyPrice !== '' ? Number(form.hourlyPrice) : 2.5,
-        dailyPrice: form.dailyPrice !== '' ? Number(form.dailyPrice) : 18.0
+        serialNumber: form.serialNumber || undefined
       };
       if (editingId) {
         await api(`/manager/bicycles/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -524,7 +567,7 @@ export function ManagerBicyclesPage({ embedded = false }) {
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[#526861]">
                   <span>Location: <strong>{b.station_name || b.pickup_location || 'Unassigned'}</strong></span>
                   <span>Condition: <strong>{b.condition || 'good'}</strong></span>
-                  <span>Rate: <strong>${b.hourly_price ?? 2.5}/hr</strong></span>
+                  <span>Rate: <strong>Application pricing</strong></span>
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -606,10 +649,6 @@ export function ManagerBicyclesPage({ embedded = false }) {
                     ))}
                   </select>
                 </label>
-              </div>
-              <div className="station-form-row">
-                <label>Hourly price ($)<input type="number" min="0" step="0.01" value={form.hourlyPrice} onChange={(e) => setForm({ ...form, hourlyPrice: e.target.value })} /></label>
-                <label>Daily price ($)<input type="number" min="0" step="0.01" value={form.dailyPrice} onChange={(e) => setForm({ ...form, dailyPrice: e.target.value })} /></label>
               </div>
               <div className="station-form-actions">
                 <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button>

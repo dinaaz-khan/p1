@@ -219,11 +219,13 @@ export async function updatePlatformSettings({ commissionPercent, platformFeePer
       );
     }
     if (pricingDefaults) {
+      const currentPricingRes = await client.query("SELECT value FROM platform_settings WHERE key = 'pricing_defaults'");
+      const currentPricing = currentPricingRes.rows[0]?.value || {};
       await client.query(
         `INSERT INTO platform_settings (key, value, updated_by, updated_at)
          VALUES ('pricing_defaults', $1, $2, now())
          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_by = EXCLUDED.updated_by, updated_at = now()`,
-        [JSON.stringify(pricingDefaults), managerId]
+        [JSON.stringify({ ...currentPricing, ...pricingDefaults }), managerId]
       );
     }
     await logAudit({ actorUserId: managerId, action: 'manager.settings_updated', entityType: 'platform_settings' }, client);

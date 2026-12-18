@@ -18,10 +18,8 @@ const blankBike = {
   bicycleType: 'city',
   description: '',
   condition: 'good',
-  hourlyPrice: '',
-  dailyPrice: '',
+  ageYears: '',
   pickupLocation: '',
-  rentalConditions: '',
   images: []
 };
 
@@ -70,10 +68,8 @@ export function UserBicyclesPage({ embedded = false, onNavigateToListings }) {
       bicycleType: bike.bicycle_type || 'city',
       description: bike.description || '',
       condition: bike.condition || 'good',
-      hourlyPrice: bike.hourly_price ?? '',
-      dailyPrice: bike.daily_price ?? '',
+      ageYears: bike.age_years ?? '',
       pickupLocation: bike.pickup_location || '',
-      rentalConditions: bike.rental_conditions || '',
       images: Array.isArray(bike.images) ? bike.images : []
     });
     setShowForm(true);
@@ -106,8 +102,7 @@ export function UserBicyclesPage({ embedded = false, onNavigateToListings }) {
     try {
       const payload = {
         ...form,
-        hourlyPrice: form.hourlyPrice !== '' ? Number(form.hourlyPrice) : null,
-        dailyPrice: form.dailyPrice !== '' ? Number(form.dailyPrice) : null
+        ageYears: form.ageYears !== '' ? Number(form.ageYears) : null
       };
       if (editingId) {
         await api(`/user/bicycles/${editingId}`, { method: 'PUT', body: JSON.stringify(payload) });
@@ -225,8 +220,8 @@ export function UserBicyclesPage({ embedded = false, onNavigateToListings }) {
 
               <div className="mt-3 grid grid-cols-2 gap-2 rounded-xl bg-[#f7f8f6] p-3 text-xs">
                 <div>
-                  <span className="text-[10px] text-[#788985]">Pricing</span>
-                  <div className="font-bold text-[#122b3a]">${b.hourly_price ?? 0}/hr · ${b.daily_price ?? 0}/day</div>
+                  <span className="text-[10px] text-[#788985]">Bicycle age</span>
+                  <div className="font-bold text-[#122b3a]">{b.age_years == null ? 'Not provided' : `${b.age_years} ${b.age_years === 1 ? 'year' : 'years'}`}</div>
                 </div>
                 <div>
                   <span className="text-[10px] text-[#788985]">Pickup Location</span>
@@ -299,12 +294,8 @@ export function UserBicyclesPage({ embedded = false, onNavigateToListings }) {
                   </select>
                 </label>
               </div>
-              <div className="station-form-row">
-                <label>Hourly price ($)<input required type="number" min="0" step="0.01" value={form.hourlyPrice} onChange={(e) => setForm({ ...form, hourlyPrice: e.target.value })} placeholder="5.00" /></label>
-                <label>Daily price ($)<input type="number" min="0" step="0.01" value={form.dailyPrice} onChange={(e) => setForm({ ...form, dailyPrice: e.target.value })} placeholder="25.00" /></label>
-              </div>
+              <label>Bicycle age (years)<input type="number" min="0" max="100" step="1" value={form.ageYears} onChange={(e) => setForm({ ...form, ageYears: e.target.value })} placeholder="3" /></label>
               <label>Pickup location<input required minLength={3} maxLength={500} value={form.pickupLocation} onChange={(e) => setForm({ ...form, pickupLocation: e.target.value })} placeholder="123 Park Street, Neighbourhood" /></label>
-              <label>Rental conditions / rules<input maxLength={2000} value={form.rentalConditions} onChange={(e) => setForm({ ...form, rentalConditions: e.target.value })} placeholder="Valid ID required on handover, helmet provided" /></label>
               <label>Description<textarea className="rounded-lg border border-[#dce5e0] p-2.5 text-xs" rows={3} maxLength={2000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Describe frame size, gears, accessories..." /></label>
 
               <div>
