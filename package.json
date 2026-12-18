@@ -8,7 +8,10 @@
     "dev:api": "npm --workspace apps/api run dev",
     "dev:web": "npm --workspace apps/web run dev",
     "db:migrate": "npm --workspace apps/api run migrate",
-    "db:seed": "npm --workspace apps/api run seed"
+    "db:seed": "npm --workspace apps/api run seed",
+    "db:seed:demo": "npm --workspace apps/api run seed:demo",
+    "test:api": "npm --workspace apps/api test",
+    "build:web": "npm --workspace apps/web run build"
   },
   "devDependencies": { "concurrently": "^9.1.2" }
 }

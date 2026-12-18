@@ -4,7 +4,7 @@ import { pool } from './pool.js';
 
 try {
   await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
-  for (const migration of ['001_phase1.sql', '002_manager_email.sql', '003_stations_fleet_bookings.sql', '004_rides_reports.sql']) {
+  for (const migration of ['001_phase1.sql', '002_manager_email.sql', '003_stations_fleet_bookings.sql', '004_rides_reports.sql', '005_bicycle_enhancements.sql', '006_bicycle_listings.sql', '007_rides_pricing.sql', '008_payments.sql', '009_complete_platform.sql']) {
     const applied = await pool.query('SELECT 1 FROM schema_migrations WHERE name=$1', [migration]);
     if (applied.rowCount) continue;
     const client = await pool.connect();
