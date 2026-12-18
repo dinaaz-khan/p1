@@ -68,7 +68,7 @@ BEGIN
         1000
       ),
       0
-    ) AS green_mobility_score
+    )::integer AS green_mobility_score
   FROM rides r
   LEFT JOIN green_mobility_records g ON g.ride_id = r.id
   WHERE r.user_id = calculate_ride_summary.user_id AND r.status = 'completed';

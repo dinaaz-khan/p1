@@ -956,6 +956,7 @@ export function ManagerNotificationsAuditPanel() {
 export function ManagerSettingsPanel({ user, onUserUpdate }) {
   const [commissionPercent, setCommissionPercent] = useState('15');
   const [platformFee, setPlatformFee] = useState('0');
+  const [ratePerKm, setRatePerKm] = useState('3');
   const [hourlyRate, setHourlyRate] = useState('2.50');
   const [dailyRate, setDailyRate] = useState('18');
   const [unlockFee, setUnlockFee] = useState('0.50');
@@ -970,6 +971,7 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
       setCommissionPercent(String(res.commission?.commission_percent ?? 15));
       setPlatformFee(String(res.commission?.platform_fee_per_booking ?? 0));
       const p = res.settings?.pricing_defaults || {};
+      setRatePerKm(String(p.platformRatePerKm ?? 3));
       setHourlyRate(String(p.platformHourlyRate ?? 2.5));
       setDailyRate(String(p.platformDailyRate ?? 18));
       setUnlockFee(String(p.platformUnlockFee ?? 0.5));
@@ -989,6 +991,7 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
           commissionPercent: Number(commissionPercent),
           platformFeePerBooking: Number(platformFee),
           pricingDefaults: {
+            platformRatePerKm: Number(ratePerKm),
             platformHourlyRate: Number(hourlyRate),
             platformDailyRate: Number(dailyRate),
             platformUnlockFee: Number(unlockFee),
@@ -1027,7 +1030,9 @@ export function ManagerSettingsPanel({ user, onUserUpdate }) {
         <form onSubmit={save} className="mt-4 space-y-3 text-xs">
           <label className="block font-bold text-[#526861]">P2P Commission (%)<input type="number" min="0" max="50" step="0.5" value={commissionPercent} onChange={(e) => setCommissionPercent(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
           <label className="block font-bold text-[#526861]">Platform Fee per Booking<input type="number" min="0" step="0.5" value={platformFee} onChange={(e) => setPlatformFee(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
-          <label className="block font-bold text-[#526861]">Default Platform Hourly Rate<input type="number" min="0" step="0.25" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
+          <label className="block font-bold text-[#526861]">Default Platform Rate (per km)<input type="number" min="0" step="0.25" value={ratePerKm} onChange={(e) => setRatePerKm(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
+          <p className="text-[11px] text-[#73838a]">Legacy hourly and daily rates are retained for existing reservations. New platform rides use the per-kilometer rate.</p>
+          <label className="block font-bold text-[#526861]">Legacy Platform Hourly Rate<input type="number" min="0" step="0.25" value={hourlyRate} onChange={(e) => setHourlyRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
           <div className="grid grid-cols-2 gap-3">
             <label className="block font-bold text-[#526861]">Default Platform Daily Rate<input type="number" min="0" step="0.25" value={dailyRate} onChange={(e) => setDailyRate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>
             <label className="block font-bold text-[#526861]">Unlock Fee<input type="number" min="0" step="0.25" value={unlockFee} onChange={(e) => setUnlockFee(e.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[#dce5e0] px-3" /></label>

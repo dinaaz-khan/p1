@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import { pool } from '../../db/pool.js';
 import { logAudit } from '../audit/audit.service.js';
 import { createNotification, notifyManagers } from '../notifications/notifications.service.js';
-import { calculateFare, getPricingDefaults, resolveBicyclePricing } from '../pricing/pricing.service.js';
+import { calculateFare, estimateRideDistanceKm, getPricingDefaults, resolveBicyclePricing } from '../pricing/pricing.service.js';
 
 const CO2_KG_PER_KM = 0.12;
 
@@ -15,7 +15,8 @@ export async function listUserBookings(userId) {
   const result = await pool.query(
     `SELECT b.id, b.booking_type, b.status, b.owner_approval_status, b.reserved_at,
       b.started_at, b.completed_at, b.cancelled_at, b.expected_return_at,
-      b.estimated_duration_minutes, b.estimated_fare, b.fare_amount, b.fare_currency, b.distance_km,
+      b.estimated_duration_minutes, b.estimated_distance_km, b.rate_per_km,
+      b.estimated_fare, b.fare_amount, b.fare_currency, b.distance_km,
       b.payment_status, b.qr_token, b.qr_verified_at, b.is_overdue,
       b.pickup_notes, b.return_notes, b.bicycle_id, b.listing_id,
       bike.name AS bicycle_name, bike.brand, bike.model, bike.bicycle_type,
@@ -66,10 +67,13 @@ export async function getBookingQuote({ userId, bicycleId, durationMinutes }) {
 
   const pricingDefaults = await getPricingDefaults();
   const pricing = resolveBicyclePricing(bicycle, pricingDefaults);
+  const estimatedDistanceKm = pricing.ratePerKm != null ? estimateRideDistanceKm(durationMinutes) : null;
   return {
-    estimatedFare: calculateFare({ ...pricing, durationMinutes }),
+    estimatedFare: calculateFare({ ...pricing, durationMinutes, distanceKm: estimatedDistanceKm }),
+    estimatedDistanceKm,
     currency: pricing.currency,
     pricing: {
+      ratePerKm: pricing.ratePerKm,
       hourlyRate: pricing.hourlyRate,
       dailyRate: pricing.dailyRate,
       unlockFee: pricing.unlockFee,
@@ -130,20 +134,25 @@ export async function createBooking(
 
       const pricingDefaults = await getPricingDefaults(client);
       const pricing = resolveBicyclePricing(bike, pricingDefaults);
-      const estimatedFare = calculateFare({ ...pricing, durationMinutes: estimatedDurationMinutes });
+      const estimatedDistanceKm = pricing.ratePerKm != null ? estimateRideDistanceKm(estimatedDurationMinutes) : null;
+      const estimatedFare = calculateFare({
+        ...pricing,
+        durationMinutes: estimatedDurationMinutes,
+        distanceKm: estimatedDistanceKm
+      });
       const qrToken = generateQrToken();
 
       const bookingRes = await client.query(
         `INSERT INTO bookings (
           user_id, bicycle_id, pickup_station_id, return_station_id,
           booking_type, owner_approval_status, status, estimated_duration_minutes,
-          estimated_fare, fare_currency, hourly_rate, daily_rate, unlock_fee,
+          estimated_distance_km, estimated_fare, fare_currency, hourly_rate, daily_rate, rate_per_km, unlock_fee,
           qr_token, pickup_notes, payment_status
-        ) VALUES ($1,$2,$3,$4,'platform','not_required','reserved',$5,$6,$7,$8,$9,$10,$11,$12,'pending')
+        ) VALUES ($1,$2,$3,$4,'platform','not_required','reserved',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'pending')
         RETURNING *`,
         [
-          userId, bicycleId, effectivePickup, effectiveReturn, estimatedDurationMinutes, estimatedFare,
-          pricing.currency, pricing.hourlyRate, pricing.dailyRate, pricing.unlockFee, qrToken, pickupNotes
+          userId, bicycleId, effectivePickup, effectiveReturn, estimatedDurationMinutes, estimatedDistanceKm, estimatedFare,
+          pricing.currency, pricing.hourlyRate, pricing.dailyRate, pricing.ratePerKm, pricing.unlockFee, qrToken, pickupNotes
         ]
       );
       await client.query(`UPDATE bicycles SET status='reserved', updated_at=now() WHERE id=$1`, [bicycleId]);
@@ -439,8 +448,16 @@ export async function completeRide({ bookingId, userId, stationId = null, distan
     const dailyRate = Number(booking.daily_rate ?? fallbackPricing.dailyRate);
     const unlockFee = Number(booking.unlock_fee ?? fallbackPricing.unlockFee);
     const fareCurrency = booking.fare_currency || pricingDefaults.currency;
-    const baseFare = calculateFare({ hourlyRate, dailyRate, unlockFee, durationMinutes });
-    const overdueFee = overdueMinutes > pricingDefaults.overdueMinutesThreshold
+    const ratePerKm = booking.rate_per_km == null ? null : Number(booking.rate_per_km);
+    const baseFare = calculateFare({
+      ratePerKm,
+      distanceKm: ratePerKm == null ? null : computedDistanceKm,
+      hourlyRate,
+      dailyRate,
+      unlockFee,
+      durationMinutes
+    });
+    const overdueFee = ratePerKm == null && overdueMinutes > pricingDefaults.overdueMinutesThreshold
       ? Number(((overdueMinutes / 60) * hourlyRate * 0.5).toFixed(2))
       : 0;
     const fareAmount = Number((baseFare + overdueFee).toFixed(2));

@@ -231,7 +231,7 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
             needsMaintenance: Boolean(maintenanceFlagByBooking[booking.id])
           };
       const res = await api(`/bookings/${booking.id}/return`, { method: 'POST', body: JSON.stringify(payload) });
-      setNotice(`Ride completed! ${res.distanceKm} km · ${res.durationMinutes} min · $${Number(res.fareAmount).toFixed(2)} · ${res.co2SavedKg} kg CO₂ avoided.`);
+      setNotice(`Ride completed! ${res.distanceKm} km · ${res.durationMinutes} min · ${res.fareCurrency} ${Number(res.fareAmount).toFixed(2)} · ${res.co2SavedKg} kg CO₂ avoided.`);
       await loadCore();
       await loadDiscovery();
     } catch (e) {
@@ -625,7 +625,7 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
                       type="number"
                       min="0"
                       step="0.5"
-                      placeholder="Max price/hr"
+                      placeholder="Max rate (platform/km, P2P/hr)"
                       value={discoverFilters.maxPrice}
                       onChange={(e) => setDiscoverFilters((f) => ({ ...f, maxPrice: e.target.value }))}
                       className="h-10 w-full rounded-lg border border-[#dce5e0] px-3 text-xs"
@@ -661,7 +661,12 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
                         <div>
                           <div className="relative flex h-44 items-center justify-center overflow-hidden bg-[#edf4ef]">
                             {Array.isArray(bike.images) && bike.images[0] ? (
-                              <img src={bike.images[0]} alt={bike.name} loading="lazy" className="h-full w-full object-cover" />
+                              <img
+                                src={bike.images[0]}
+                                alt={bike.is_sample ? `${bike.name} representative demo photo` : bike.name}
+                                loading="lazy"
+                                className="h-full w-full object-cover"
+                              />
                             ) : (
                               <div className="flex flex-col items-center gap-2 text-[#40815c]" aria-label="Bicycle image unavailable">
                                 <Bike size={42} strokeWidth={1.4} />
@@ -673,6 +678,11 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
                                 Sample bicycle
                               </span>
                             )}
+                            {bike.is_sample && bike.images?.[0] && (
+                              <span className="absolute bottom-2 right-2 rounded bg-[#122b3a]/80 px-2 py-1 text-[9px] font-semibold text-white">
+                                Representative photo
+                              </span>
+                            )}
                           </div>
                           <div className="p-5">
                           <div className="flex items-start justify-between gap-2">
@@ -681,7 +691,9 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
                             }`}>
                               {bike.ownership_type === 'platform' ? 'Platform Station' : 'Peer-to-Peer'}
                             </span>
-                            <span className="text-xs font-bold text-[#122b3a]">{bike.currency || 'INR'} {Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr</span>
+                            <span className="text-xs font-bold text-[#122b3a]">
+                              {bike.currency || 'INR'} {Number(bike.ownership_type === 'platform' ? bike.rate_per_km : bike.hourly_price).toFixed(2)}/{bike.ownership_type === 'platform' ? 'km' : 'hr'}
+                            </span>
                           </div>
                           <h3 className="mt-3 text-base font-bold text-[#122b3a]">{bike.name}</h3>
                           <p className="text-xs text-[#6d7f7c]">
@@ -704,7 +716,7 @@ export function UserDashboard({ user, onUserUpdate, initialSection = 'overview' 
                             </span>
                             {bike.station_is_sample && (
                               <span className="text-[10px] font-semibold text-[#8a6c29]">
-                                Sample location{bike.station_sample_label ? ` · ${bike.station_sample_label}` : ''}
+                                Sample location
                               </span>
                             )}
                           </div>

@@ -203,13 +203,19 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   const discoveredBike = platformDiscovery.json.bicycles.find((bike) => bike.id === bike1.id);
   assert.ok(discoveredBike);
   assert.equal(discoveredBike.currency, 'INR');
+  assert.equal(Number(discoveredBike.rate_per_km), 3);
   const platformQuote = await apiReq('/bookings/quote', {
     method: 'POST',
     token: tokenA,
     body: { bicycleId: bike1.id, estimatedDurationMinutes: 30 }
   });
   assert.equal(platformQuote.status, 200);
-  assert.equal(Number(discoveredBike.hourly_price), platformQuote.json.pricing.hourlyRate);
+  assert.equal(Number(platformQuote.json.pricing.ratePerKm), 3);
+  assert.equal(platformQuote.json.estimatedDistanceKm, 6.6);
+  assert.equal(
+    platformQuote.json.estimatedFare,
+    Number((platformQuote.json.estimatedDistanceKm * 3 + platformQuote.json.pricing.unlockFee).toFixed(2))
+  );
   const book1 = await apiReq('/bookings', {
     method: 'POST',
     token: tokenA,
@@ -217,6 +223,8 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   });
   assert.equal(book1.status, 201);
   assert.equal(Number(book1.json.booking.estimated_fare), platformQuote.json.estimatedFare);
+  assert.equal(Number(book1.json.booking.rate_per_km), 3);
+  assert.equal(Number(book1.json.booking.estimated_distance_km), platformQuote.json.estimatedDistanceKm);
   assert.equal(book1.json.booking.fare_currency, platformQuote.json.currency);
 
   // Double booking attempt by User B must fail with 409
@@ -274,6 +282,7 @@ test('Complete end-to-end VeloCity platform workflows & security assertions', as
   assert.equal(returnRes.status, 200);
   assert.equal(returnRes.json.status, 'completed');
   assert.ok(returnRes.json.distanceKm > 0);
+  assert.equal(returnRes.json.fareAmount, Number((returnRes.json.distanceKm * 3 + platformQuote.json.pricing.unlockFee).toFixed(2)));
   assert.ok(returnRes.json.co2SavedKg > 0);
 
   // Verify Manager Last User Tracking

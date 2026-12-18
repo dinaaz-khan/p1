@@ -241,7 +241,7 @@ export function UserStationsPage({ embedded = false }) {
                       <b>{station.assigned_count} / {station.capacity}</b>
                       <span>{station.utilization_percent}% full</span>
                     </div>
-                    {station.is_sample && <small className="sample-tag">Sample station · {station.sample_label}</small>}
+                    {station.is_sample && <small className="sample-tag">Sample station</small>}
                   </button>
                 </article>
               ))}
@@ -286,7 +286,7 @@ export function UserStationsPage({ embedded = false }) {
                     : 'No bicycles available'
                   : 'Station unavailable'}
               </span>
-              {selected.is_sample && <small className="sample-tag">Sample location · {selected.sample_label}</small>}
+              {selected.is_sample && <small className="sample-tag">Sample location</small>}
             </div>
             <button type="button" className="icon-button" onClick={() => setSelected(null)} aria-label="Close pickup selection"><X size={17} /></button>
           </div>
@@ -344,7 +344,7 @@ export function UserStationsPage({ embedded = false }) {
                   <option value="">Choose a bicycle</option>
                   {bicycles.map((bike) => (
                     <option key={bike.id} value={bike.id}>
-                      {bike.name}{bike.serial_number ? ` · ${bike.serial_number}` : ''} ({bike.currency || 'INR'} {Number(bike.hourly_price ?? 2.5).toFixed(2)}/hr)
+                      {bike.name}{bike.serial_number ? ` · ${bike.serial_number}` : ''} ({bike.currency || 'INR'} {Number(bike.rate_per_km ?? 3).toFixed(2)}/km)
                     </option>
                   ))}
                 </select>
@@ -370,7 +370,7 @@ export function UserStationsPage({ embedded = false }) {
               </label>
               <div className="self-center text-xs text-[#526861]" aria-live="polite">
                 {quoteLoading ? 'Calculating estimate…' : bookingQuote
-                  ? <>Estimated fare: <strong>{bookingQuote.currency} {Number(bookingQuote.estimatedFare).toFixed(2)}</strong></>
+                  ? <>Estimated fare: <strong>{bookingQuote.currency} {Number(bookingQuote.estimatedFare).toFixed(2)}</strong> ({bookingQuote.estimatedDistanceKm} km estimate × {bookingQuote.pricing.ratePerKm} {bookingQuote.currency}/km)</>
                   : quoteError ? <span className="text-[#a34231]">{quoteError}</span> : 'Select a bicycle for an estimate.'}
               </div>
               <button type="button" disabled={!bicycleId || !returnStationId || busy || quoteLoading || !bookingQuote} className="primary-button" onClick={reserve}>
@@ -990,7 +990,7 @@ export function ManagerStationsPage({ embedded = false }) {
                       <span className="rounded-full bg-[#eef2ff] px-2 py-0.5 text-[10px] font-bold uppercase text-[#3730a3]">
                         {(station.station_type || 'standard').replace('_', ' ')}
                       </span>
-                      {station.is_sample && <span className="sample-tag">Sample · {station.sample_label}</span>}
+                      {station.is_sample && <span className="sample-tag">Sample station</span>}
                     </div>
                     <p>{station.address}</p>
                     <small>{station.latitude.toFixed(5)}, {station.longitude.toFixed(5)}</small>

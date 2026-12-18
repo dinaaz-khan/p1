@@ -66,6 +66,7 @@ export async function getAvailableBicycles(stationId) {
   const pricingDefaults = await getPricingDefaults();
   return result.rows.map((bicycle) => ({
     ...bicycle,
+    rate_per_km: pricingDefaults.platformRatePerKm,
     hourly_price: pricingDefaults.platformHourlyRate,
     daily_price: pricingDefaults.platformDailyRate,
     unlock_fee: pricingDefaults.platformUnlockFee,

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
 import ArrowRight from 'lucide-react/dist/esm/icons/arrow-right.js';
 import Bike from 'lucide-react/dist/esm/icons/bike.js';
@@ -49,8 +49,46 @@ function AuthProvider({ children }) {
 
 function LandingPage() {
   const { user, loading } = useAuth();
+  const [reducedMotion, setReducedMotion] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const videoRef = useRef(null);
+
+  useEffect(() => {
+    const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updatePreference = () => setReducedMotion(preference.matches);
+    updatePreference();
+    preference.addEventListener('change', updatePreference);
+    return () => preference.removeEventListener('change', updatePreference);
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || reducedMotion || videoFailed) return undefined;
+    video.play().then(() => setVideoPlaying(true)).catch(() => setVideoPlaying(false));
+    return () => video.pause();
+  }, [reducedMotion, videoFailed]);
+
+  async function toggleHeroVideo() {
+    const video = videoRef.current;
+    if (!video || videoFailed) return;
+    if (video.paused) {
+      try {
+        await video.play();
+      } catch {
+        setVideoPlaying(false);
+      }
+    } else {
+      video.pause();
+    }
+  }
+
+  const findBicyclePath = user?.role === 'manager' ? '/manager/bicycles' : user ? '/dashboard/find' : '/login';
+  const stationsPath = user?.role === 'manager' ? '/manager/stations' : user ? '/stations' : '/login';
+  const findBicycleLabel = user?.role === 'manager' ? 'Manage bicycles' : 'Find a Bicycle';
+
   return (
-    <main className="landing">
+    <main className={`landing${reducedMotion ? ' landing-reduced-motion' : ''}`}>
       <header className="landing-nav">
         <Brand />
         <nav aria-label="Account navigation">
@@ -67,42 +105,128 @@ function LandingPage() {
           )}
         </nav>
       </header>
-      <section className="landing-hero">
-        <div className="hero-copy">
+      <section className="landing-hero" aria-labelledby="landing-hero-title">
+        {!videoFailed && (
+          <video
+            ref={videoRef}
+            className="hero-video"
+            autoPlay={!reducedMotion}
+            muted
+            loop
+            playsInline
+            preload="none"
+            poster="/velocity-hero-poster.svg"
+            aria-hidden="true"
+            onPlay={() => setVideoPlaying(true)}
+            onPause={() => setVideoPlaying(false)}
+            onError={() => setVideoFailed(true)}
+          >
+            <source src="/velocity-home.mp4" type="video/mp4" />
+          </video>
+        )}
+        <div className="landing-hero-overlay" />
+        <div className="landing-hero-content">
           <span className="eyebrow"><span className="live-dot" /> SMART URBAN MOBILITY</span>
-          <h1>Good rides make<br />great <em>neighbourhoods.</em></h1>
-          <p>Find a bicycle around the corner, share the one in your garage, and help your city move a little greener.</p>
+          <h1 id="landing-hero-title">Move Smarter.<br />Ride <em>Greener.</em></h1>
+          <p>Discover nearby bicycles, book your ride and experience a smarter, more sustainable way to travel.</p>
           <div className="hero-buttons">
-            <Link className="primary-button" to="/signup">Get started <ArrowRight size={17} /></Link>
-            <Link className="hero-login" to="/login">Already a member? Log in</Link>
+            <Link className="primary-button" to={findBicyclePath}>{findBicycleLabel} <ArrowRight size={17} /></Link>
+            <a className="hero-explore" href="#how-it-works">Explore VeloCity <ArrowRight size={16} /></a>
           </div>
-          <div className="hero-footnote"><CheckCircle2 size={16} /> One account to ride and rent out</div>
-        </div>
-        <div className="hero-art" aria-hidden="true">
-          <div className="sun-orbit" />
-          <div className="art-label label-top"><MapPin size={14} /> YOUR NEIGHBOURHOOD</div>
-          <div className="bike-illustration">
-            <span className="wheel wheel-back" /><span className="wheel wheel-front" />
-            <span className="bike-frame frame-a" /><span className="bike-frame frame-b" />
-            <span className="bike-frame frame-c" /><span className="bike-frame frame-d" />
-            <span className="bike-frame frame-e" /><span className="bike-frame frame-f" />
-            <span className="bike-frame frame-g" /><span className="bike-frame frame-h" />
-            <span className="bike-frame frame-i" /><span className="bike-frame frame-j" />
-          </div>
-          <div className="art-card">
-            <span className="art-card-icon"><Bike size={17} /></span>
-            <span><b>Your next ride</b><small>is closer than you think</small></span>
-            <span className="art-arrow"><ArrowRight size={15} /></span>
-          </div>
-          <div className="art-label label-bottom"><Leaf size={14} /> LOWER IMPACT, EVERY DAY</div>
+          {!videoFailed && (
+            <button className="hero-video-toggle" type="button" onClick={toggleHeroVideo}>
+              {videoPlaying ? 'Pause film' : 'Watch film'}
+            </button>
+          )}
         </div>
       </section>
-      <section className="landing-benefits">
-        <div><span className="benefit-icon"><MapPin size={18} /></span><b>Ride close by</b><small>Find bicycles near home, work, and your daily stops.</small></div>
-        <div><span className="benefit-icon"><Bike size={18} /></span><b>Share your bicycle</b><small>Earn from a bike that would otherwise sit unused.</small></div>
-        <div><span className="benefit-icon"><Leaf size={18} /></span><b>Move more sustainably</b><small>Make each short trip a lighter one for your city.</small></div>
+
+      <section className="landing-section how-section" id="how-it-works">
+        <div className="section-heading">
+          <span className="eyebrow">A BETTER WAY TO GET AROUND</span>
+          <h2>One simple ride at a time.</h2>
+          <p>Find a bike, book through VeloCity, and get moving.</p>
+        </div>
+        <div className="how-steps">
+          <article><span>01</span><MapPin size={21} /><h3>Find your ride</h3><p>Browse platform bicycles and discover active stations on the map.</p></article>
+          <article><span>02</span><Bike size={21} /><h3>Book with confidence</h3><p>Review the ride details and confirm your bicycle booking in the app.</p></article>
+          <article><span>03</span><CheckCircle2 size={21} /><h3>Ride and return</h3><p>Start your ride with its QR flow, then complete your return in VeloCity.</p></article>
+        </div>
       </section>
-      <footer className="landing-footer">VELOCITY <span>SMART BICYCLES. SMARTER NEIGHBOURHOODS. GREENER CITIES.</span></footer>
+
+      <section className="landing-section station-section">
+        <div className="section-copy">
+          <span className="eyebrow">STATION DISCOVERY</span>
+          <h2>Your next stop, mapped.</h2>
+          <p>Explore registered bicycle stations, check availability, and use the interactive map to find a convenient pickup point.</p>
+          <Link className="section-link" to={stationsPath}>
+            {user?.role === 'manager' ? 'Manage stations' : 'Find nearby stations'} <ArrowRight size={16} />
+          </Link>
+        </div>
+        <div className="station-visual" aria-hidden="true">
+          <span className="map-path map-path-one" /><span className="map-path map-path-two" />
+          <span className="map-pin pin-one"><MapPin size={18} /></span>
+          <span className="map-pin pin-two"><MapPin size={18} /></span>
+          <span className="map-pin pin-three"><MapPin size={18} /></span>
+          <span className="map-label">Illustrative map preview</span>
+        </div>
+      </section>
+
+      <section className="landing-section share-section">
+        <div className="section-heading">
+          <span className="eyebrow">RIDE OR SHARE</span>
+          <h2>One account. Two ways to roll.</h2>
+          <p>Use VeloCity to find a bicycle or submit your own for review.</p>
+        </div>
+        <div className="share-grid">
+          <article className="feature-panel">
+            <span className="feature-icon"><Bike size={22} /></span>
+            <h3>Rent a bicycle</h3>
+            <p>Browse platform inventory and approved peer-to-peer listings, then book in the app.</p>
+            <Link className="section-link" to={findBicyclePath}>{findBicycleLabel} <ArrowRight size={16} /></Link>
+          </article>
+          <article className="feature-panel">
+            <span className="feature-icon"><ArrowRight size={22} /></span>
+            <h3>List your bicycle</h3>
+            <p>Submit your bicycle for listing review and manage it alongside your bookings.</p>
+            <Link className="section-link" to={user ? (user.role === 'manager' ? '/manager/dashboard' : '/dashboard/give') : '/signup'}>
+              {user ? (user.role === 'manager' ? 'Open manager dashboard' : 'Give my bicycle on rent') : 'Create an account'} <ArrowRight size={16} />
+            </Link>
+          </article>
+        </div>
+      </section>
+
+      <section className="landing-section insight-section">
+        <article className="insight-panel">
+          <span className="eyebrow">FOR CITY OPERATIONS</span>
+          <h2>See demand more clearly.</h2>
+          <p>Manager analytics summarize historical booking activity and provide deterministic demand estimates. They are operational insights, not live predictions.</p>
+          <Link className="section-link" to="/manager/analytics/demand">Manager analytics <ArrowRight size={16} /></Link>
+        </article>
+        <article className="insight-panel impact-panel">
+          <span className="eyebrow">YOUR RIDE IMPACT</span>
+          <h2>Track the difference you make.</h2>
+          <p>Completed rides contribute to your ride history and estimated Green Mobility score in your account.</p>
+          <Link className="section-link" to={user?.role === 'manager' ? '/manager/sustainability' : user ? '/dashboard/mobility' : '/login'}>
+            {user?.role === 'manager' ? 'Sustainability analytics' : 'Explore Green Mobility'} <ArrowRight size={16} />
+          </Link>
+        </article>
+      </section>
+
+      <section className="landing-cta">
+        <span className="eyebrow">START YOUR NEXT RIDE</span>
+        <h2>A smarter trip starts here.</h2>
+        <p>Sign in to find bicycles, explore stations, or share your own.</p>
+        <Link className="primary-button" to={user ? findBicyclePath : '/signup'}>{user ? findBicycleLabel : 'Get started'} <ArrowRight size={17} /></Link>
+      </section>
+
+      <footer className="landing-footer">
+        <Brand />
+        <span>SMART BICYCLES. SMARTER NEIGHBOURHOODS. GREENER CITIES.</span>
+        <nav aria-label="Footer navigation">
+          <Link to="/login">Login</Link><Link to="/signup">Sign up</Link><Link to="/manager/login">Manager login</Link>
+        </nav>
+      </footer>
     </main>
   );
 }

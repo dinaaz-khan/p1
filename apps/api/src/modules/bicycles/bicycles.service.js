@@ -78,6 +78,8 @@ export async function discoverBicycles({
   const conditions = [];
   const pricingDefaults = await getPricingDefaults();
 
+  params.push(pricingDefaults.platformRatePerKm);
+  const ratePerKmParam = params.length;
   params.push(pricingDefaults.platformHourlyRate);
   const hourlyRateParam = params.length;
   params.push(pricingDefaults.platformDailyRate);
@@ -86,6 +88,7 @@ export async function discoverBicycles({
   const unlockFeeParam = params.length;
   params.push(pricingDefaults.currency);
   const currencyParam = params.length;
+  const ratePerKmExpression = `CASE WHEN b.ownership_type='platform' THEN $${ratePerKmParam}::numeric ELSE NULL::numeric END`;
   const hourlyRateExpression = `CASE WHEN b.ownership_type='platform' THEN $${hourlyRateParam}::numeric ELSE COALESCE(l.hourly_price, b.hourly_price, $${hourlyRateParam}::numeric) END`;
   const dailyRateExpression = `CASE WHEN b.ownership_type='platform' THEN $${dailyRateParam}::numeric ELSE COALESCE(l.daily_price, b.daily_price, $${dailyRateParam}::numeric) END`;
 
@@ -112,7 +115,7 @@ export async function discoverBicycles({
   }
   if (maxPrice != null) {
     params.push(maxPrice);
-    conditions.push(`${hourlyRateExpression} <= $${params.length}`);
+    conditions.push(`COALESCE(${ratePerKmExpression}, ${hourlyRateExpression}) <= $${params.length}`);
   }
 
   let distanceExpr = 'NULL::int AS distance_m';
@@ -131,6 +134,7 @@ export async function discoverBicycles({
   const sql = `
     SELECT b.id, b.name, b.serial_number, b.brand, b.model, b.bicycle_type, b.description,
       b.condition, b.images, b.age_years, b.is_sample, b.sample_label,
+      ${ratePerKmExpression} AS rate_per_km,
       ${hourlyRateExpression} AS hourly_price,
       ${dailyRateExpression} AS daily_price,
       CASE WHEN b.ownership_type='platform' THEN $${unlockFeeParam}::numeric ELSE 0::numeric END AS unlock_fee,

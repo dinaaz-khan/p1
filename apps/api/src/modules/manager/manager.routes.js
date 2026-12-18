@@ -102,6 +102,7 @@ managerRouter.put('/settings', asyncRoute(async (req, res) => {
     commissionPercent: z.coerce.number().min(0).max(50).optional(),
     platformFeePerBooking: z.coerce.number().min(0).max(100).optional(),
     pricingDefaults: z.object({
+      platformRatePerKm: z.coerce.number().min(0).optional(),
       platformHourlyRate: z.coerce.number().min(0),
       platformDailyRate: z.coerce.number().min(0).optional(),
       platformUnlockFee: z.coerce.number().min(0).optional(),

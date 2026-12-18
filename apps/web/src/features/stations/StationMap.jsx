@@ -46,7 +46,7 @@ function StationPopup({ station }) {
         <span className="capitalize">{(station.station_type || 'standard').replace('_', ' ')} station</span>
         <span>{availability} · {station.assigned_count}/{station.capacity} assigned</span>
         {station.distance_m != null && <span>{(station.distance_m / 1000).toFixed(1)} km away</span>}
-        {station.is_sample && <small>Sample location · {station.sample_label}</small>}
+        {station.is_sample && <small>Sample location</small>}
       </div>
     </Popup>
   );

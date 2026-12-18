@@ -77,6 +77,11 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
             }`}>
               {isPlatform ? 'Platform Fleet' : 'Peer-to-Peer Rental'}
             </span>
+            {bicycle.is_sample && (
+              <span className="ml-2 inline-flex items-center rounded-full bg-[#fff4dd] px-2.5 py-1 text-[10px] font-bold uppercase text-[#7b5b13]">
+                Sample bicycle
+              </span>
+            )}
             <h2 className="mt-2 text-xl font-bold tracking-tight text-[#122b3a]">{bicycle.name}</h2>
             <p className="text-xs text-[#617775]">
               {[bicycle.brand, bicycle.model, bicycle.bicycle_type, bicycle.condition].filter(Boolean).join(' · ')}
@@ -98,7 +103,7 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
               <img
                 key={idx}
                 src={url}
-                alt={`${bicycle.name} ${idx + 1}`}
+                alt={bicycle.is_sample ? `${bicycle.name} representative demo photo ${idx + 1}` : `${bicycle.name} ${idx + 1}`}
                 className="h-36 w-full rounded-xl border border-[#e7ece9] object-cover"
               />
             ))}
@@ -116,8 +121,10 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
           <div>
             <span className="text-[10px] font-bold uppercase tracking-wider text-[#73838a]">Pricing</span>
             <div className="mt-1 font-bold text-[#122b3a]">
-              {bicycle.currency || 'INR'} {Number(bicycle.hourly_price || 0).toFixed(2)}/hr
-              {bicycle.daily_price != null ? ` · ${bicycle.currency || 'INR'} ${Number(bicycle.daily_price).toFixed(2)}/day` : ''}
+              {isPlatform
+                ? `${bicycle.currency || 'INR'} ${Number(bicycle.rate_per_km ?? 3).toFixed(2)}/km`
+                : `${bicycle.currency || 'INR'} ${Number(bicycle.hourly_price || 0).toFixed(2)}/hr`}
+              {!isPlatform && bicycle.daily_price != null ? ` · ${bicycle.currency || 'INR'} ${Number(bicycle.daily_price).toFixed(2)}/day` : ''}
             </div>
             {Number(bicycle.unlock_fee || 0) > 0 && (
               <div className="mt-1 text-[10px] text-[#617775]">
@@ -208,7 +215,11 @@ export function BikeDetailModal({ bicycle, stations = [], onClose, onBooked }) {
                 <strong className="text-sm text-[#122b3a]">
                   {quoteLoading ? 'Calculating...' : quote ? `${quote.currency} ${Number(quote.estimatedFare).toFixed(2)}` : 'Unavailable'}
                 </strong>
-                <span className="mt-0.5 block text-[10px] text-[#73838a]">Final fare is based on actual ride time.</span>
+                <span className="mt-0.5 block text-[10px] text-[#73838a]">
+                  {quote?.estimatedDistanceKm
+                    ? `Estimate uses ${quote.estimatedDistanceKm} km; final fare uses recorded ride distance.`
+                    : 'Final fare is based on actual ride time.'}
+                </span>
               </span>
             </div>
             <div className="flex gap-2">
