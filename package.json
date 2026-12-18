@@ -1,0 +1,14 @@
+{
+  "name": "velocity",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["apps/api", "apps/web"],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm --workspace apps/api run dev",
+    "dev:web": "npm --workspace apps/web run dev",
+    "db:migrate": "npm --workspace apps/api run migrate",
+    "db:seed": "npm --workspace apps/api run seed"
+  },
+  "devDependencies": { "concurrently": "^9.1.2" }
+}

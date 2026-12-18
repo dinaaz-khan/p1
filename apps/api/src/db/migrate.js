@@ -1,0 +1,26 @@
+import '../config/env.js';
+import { readFile } from 'node:fs/promises';
+import { pool } from './pool.js';
+
+try {
+  await pool.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  for (const migration of ['001_phase1.sql', '002_manager_email.sql', '003_stations_fleet_bookings.sql', '004_rides_reports.sql']) {
+    const applied = await pool.query('SELECT 1 FROM schema_migrations WHERE name=$1', [migration]);
+    if (applied.rowCount) continue;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const sql = await readFile(new URL(`../../../../db/migrations/${migration}`, import.meta.url), 'utf8');
+      await client.query(sql);
+      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [migration]);
+      await client.query('COMMIT');
+      console.log(`Database migration ${migration} applied.`);
+    } catch (error) { await client.query('ROLLBACK'); throw error; }
+    finally { client.release(); }
+  }
+} catch (error) {
+  console.error('Migration failed:', error.message);
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}
