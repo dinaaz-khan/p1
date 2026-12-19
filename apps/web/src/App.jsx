@@ -308,6 +308,7 @@ function AuthPage({ kind }) {
         navigate('/dashboard', { replace: true });
       }
     } catch (e) {
+      if (step === 'verify' || step === 'manager_2fa') setCode('');
       setError(e.message);
     } finally {
       setBusy(false);
@@ -324,10 +325,20 @@ function AuthPage({ kind }) {
       : judgeDemoMode
         ? 'Sign in with the judge demo credentials.'
         : 'Log in with the phone number on your VeloCity account.';
-  const passwordField = (label) => (
+  const passwordField = (label, minLength = 8) => (
     <label>{label}
       <span className="password-input-wrap">
-        <input type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required maxLength={200} />
+        <input
+          type={passwordVisible ? 'text' : 'password'}
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          minLength={minLength}
+          maxLength={200}
+          autoCapitalize="none"
+          spellCheck="false"
+        />
         <button
           type="button"
           className="password-visibility-toggle"
@@ -365,6 +376,13 @@ function AuthPage({ kind }) {
 
         <form className="auth-form" onSubmit={submit}>
           <div className="form-icon">{isManager ? <ShieldCheck /> : <Bike />}</div>
+          {(kind === 'login' || kind === 'signup' || isManager) && (
+            <nav className="auth-mode-switch" aria-label="Authentication mode">
+              <Link className={!isManager && purpose === 'login' ? 'active' : ''} to="/login">User login</Link>
+              <Link className={!isManager && purpose === 'signup' ? 'active' : ''} to="/signup">User sign up</Link>
+              <Link className={isManager ? 'active' : ''} to="/manager/login">Manager login</Link>
+            </nav>
+          )}
           <h2>{step === 'verify' || step === 'manager_2fa' ? 'Verify code' : judgeManagerDemoMode ? 'Judge manager demo login' : judgeDemoMode ? 'Judge demo login' : title}</h2>
           <p>
             {step === 'verify'
@@ -380,37 +398,37 @@ function AuthPage({ kind }) {
 
           {isManager && judgeManagerDemoMode && step === 'details' ? (
             <>
-              <label>Judge manager email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge-manager@example.com" required maxLength={254} /></label>
-              {passwordField('Password')}
+              <label>Judge manager email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge-manager@example.com" required maxLength={254} autoCapitalize="none" spellCheck="false" /></label>
+              {passwordField('Password', 20)}
             </>
           ) : isManager ? (
             step === 'manager_2fa' ? (
               <label>6-digit 2FA code
-                <input autoFocus inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required pattern="[0-9]{6}" />
+                <input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required minLength={6} maxLength={6} pattern="[0-9]{6}" />
               </label>
             ) : (
               <>
-                <label>Manager email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@velocity.city" required maxLength={254} /></label>
+                <label>Manager email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@velocity.city" required maxLength={254} autoCapitalize="none" spellCheck="false" /></label>
                 {passwordField('Password')}
               </>
             )
           ) : step === 'details' && judgeDemoMode ? (
             <>
-              <label>Judge email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge@example.com" required maxLength={254} /></label>
-              {passwordField('Password')}
+              <label>Judge email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge@example.com" required maxLength={254} autoCapitalize="none" spellCheck="false" /></label>
+              {passwordField('Password', 20)}
             </>
           ) : step === 'details' ? (
             <>
               {purpose === 'signup' && (
                 <>
-                  <label>Full name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Alex Morgan" required minLength={1} maxLength={100} /></label>
-                  <label>Email (optional)<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="alex@example.com" maxLength={254} /></label>
+                  <label>Full name<input autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Alex Morgan" required minLength={2} maxLength={100} pattern="[A-Za-z][A-Za-z .'-]{1,99}" title="Enter at least 2 characters using letters, spaces, apostrophes, periods, or hyphens." /></label>
+                  <label>Email<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="alex@example.com" required maxLength={254} autoCapitalize="none" spellCheck="false" /></label>
                 </>
               )}
-              <label>Phone number<input type="tel" autoFocus autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 555 0100" required pattern="\+?[1-9](?:[0-9]|\s|\x28|\x29|\x2d){7,18}" title="Enter a valid international phone number, including country code." /></label>
+              <label>Phone number<input type="tel" inputMode="tel" autoFocus autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 555 0100" required pattern="[+]?[1-9][0-9 ()-]{7,18}" title="Enter a valid international phone number, including country code." /></label>
             </>
           ) : (
-            <label>6-digit code<input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required pattern="[0-9]{6}" /></label>
+            <label>6-digit code<input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required minLength={6} maxLength={6} pattern="[0-9]{6}" /></label>
           )}
 
           {purpose === 'login' && step === 'details' && (
@@ -450,7 +468,7 @@ function AuthPage({ kind }) {
             <div className="auth-switch">
               {purpose === 'signup' ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New to VeloCity? <Link to="/signup">Create an account</Link></>}
               {purpose === 'login' && judgeDemoLoginEnabled && (
-                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeDemoMode(!judgeDemoMode); setError(''); setNotice(''); setPassword(''); setPasswordVisible(false); }}>
+                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeDemoMode(!judgeDemoMode); setError(''); setNotice(''); setEmail(''); setPassword(''); setPasswordVisible(false); }}>
                   {judgeDemoMode ? 'Use phone verification' : 'Judge demo login'}
                 </button>
               )}
@@ -460,7 +478,7 @@ function AuthPage({ kind }) {
             <div className="auth-switch manager-note">
               Manager accounts are provisioned by an administrator. There is no public manager sign-up.
               {step === 'details' && judgeManagerDemoLoginEnabled && (
-                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeManagerDemoMode(!judgeManagerDemoMode); setError(''); setNotice(''); setPassword(''); setPasswordVisible(false); }}>
+                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeManagerDemoMode(!judgeManagerDemoMode); setError(''); setNotice(''); setEmail(''); setPassword(''); setPasswordVisible(false); }}>
                   {judgeManagerDemoMode ? 'Use manager credentials' : 'Judge manager demo login'}
                 </button>
               )}

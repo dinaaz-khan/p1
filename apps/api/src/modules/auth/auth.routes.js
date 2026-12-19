@@ -42,12 +42,15 @@ authRouter.post('/otp/verify', authLimiter, asyncRoute(async (req, res) => {
     phone,
     code: z.string().regex(/^\d{6}$/),
     purpose: z.enum(['signup', 'login']),
-    displayName: z.string().trim().min(1).max(100).optional(),
+    displayName: z.string().trim().min(2).max(100).optional(),
     email: z.union([z.string().trim().email().max(254), z.literal('')]).optional()
   }).safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Phone, six-digit code, and authentication purpose are required' } });
   if (parsed.data.purpose === 'signup' && !parsed.data.displayName) {
     return res.status(400).json({ error: { code: 'NAME_REQUIRED', message: 'Name is required to create an account' } });
+  }
+  if (parsed.data.purpose === 'signup' && (!parsed.data.email || parsed.data.email.length === 0)) {
+    return res.status(400).json({ error: { code: 'EMAIL_REQUIRED', message: 'Email is required to create an account' } });
   }
   sendSession(
     res,

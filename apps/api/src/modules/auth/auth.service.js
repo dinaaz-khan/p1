@@ -14,6 +14,16 @@ const LOCK_MINUTES = 15;
 const normalizePhone = (phone) => phone.replace(/[\s()-]/g, '');
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const otpHash = (phone, code) => createHmac('sha256', process.env.OTP_PEPPER).update(`${phone}:${code}`).digest('hex');
+const otpMatches = (phone, code, expected) => {
+  if (!expected) return false;
+  try {
+    const actual = otpHash(phone, code);
+    if (!/^[a-f0-9]{64}$/i.test(expected) || actual.length !== expected.length) return false;
+    return timingSafeEqual(Buffer.from(actual, 'hex'), Buffer.from(expected, 'hex'));
+  } catch {
+    return false;
+  }
+};
 
 function accessToken(user) {
   return jwt.sign({ role: user.role }, process.env.JWT_ACCESS_SECRET, {
@@ -219,7 +229,7 @@ export async function verifyOtp({ phone: inputPhone, code, displayName, email = 
     throw Object.assign(new Error('Too many verification attempts. Request a new code later.'), { status: 429 });
   }
   const expected = await redis.get(key);
-  if (!expected || expected !== otpHash(phone, code)) {
+  if (!otpMatches(phone, code, expected)) {
     const attempts = await redis.incr(`${key}:verify-limit`);
     if (attempts === 1) await redis.expire(`${key}:verify-limit`, 900);
     await pool.query(
@@ -240,6 +250,9 @@ export async function verifyOtp({ phone: inputPhone, code, displayName, email = 
   let user;
   if (purpose === 'signup') {
     const normalizedEmail = email?.trim().toLowerCase() || null;
+    if (!displayName || displayName.trim().length < 2 || displayName.trim().length > 100 || !normalizedEmail) {
+      throw Object.assign(new Error('Name and email are required to create an account.'), { status: 400 });
+    }
     try {
       const result = await pool.query(
         `INSERT INTO users (phone_e164, display_name, email) VALUES ($1,$2,$3)
@@ -319,6 +332,18 @@ export async function managerLogin({ email: inputEmail, password }, metadata) {
     const code = String(randomInt(0, 1000000)).padStart(6, '0');
     const challengeToken = randomUUID();
     await redis.set(`2fa:${challengeToken}`, JSON.stringify({ userId: user.id, hash: otpHash(user.phone_e164, code) }), 'EX', OTP_TTL_SECONDS);
+    if (process.env.NODE_ENV === 'production') {
+      try {
+        await sendOtpSms(user.phone_e164, code);
+      } catch (error) {
+        await redis.del(`2fa:${challengeToken}`).catch(() => {});
+        throw Object.assign(new Error('Could not send a two-factor verification code. Check SMS configuration and try again.'), {
+          status: 503,
+          code: 'SMS_DELIVERY_UNAVAILABLE',
+          cause: error
+        });
+      }
+    }
     await pool.query(
       `INSERT INTO otp_records (phone_e164, purpose, status, expires_at) VALUES ($1, 'manager_2fa', 'issued', now() + interval '5 minutes')`,
       [user.phone_e164]
@@ -351,7 +376,7 @@ export async function verifyManagerTwoFactor({ challengeToken, code }, metadata)
   const parsed = JSON.parse(raw);
   const userRes = await pool.query('SELECT id, phone_e164, email, display_name, role, two_factor_enabled, is_demo FROM users WHERE id=$1 AND role=$2 AND is_active=true AND is_demo=false', [parsed.userId, 'manager']);
   const user = userRes.rows[0];
-  if (!user || otpHash(user.phone_e164, code) !== parsed.hash) {
+  if (!user || !otpMatches(user.phone_e164, code, parsed.hash)) {
     throw Object.assign(new Error('Invalid verification code'), { status: 401 });
   }
   await redis.del(`2fa:${challengeToken}`);

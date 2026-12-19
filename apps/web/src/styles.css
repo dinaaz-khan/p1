@@ -13,6 +13,9 @@
 .auth-credentials{background:#f5f8f6;border:1px solid #e1e9e4;border-radius:9px;padding:12px 14px;margin:0 0 16px;color:#405b52;font-size:12px;line-height:1.55}
 .auth-credentials strong{display:block;color:#244b39;margin-bottom:3px}
 .auth-credentials p{margin:0}
+.auth-mode-switch{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:-8px 0 22px;padding:4px;border:1px solid #dde7e1;border-radius:10px;background:#f5f8f6}
+.auth-mode-switch a{min-height:38px;display:flex;align-items:center;justify-content:center;text-align:center;padding:7px 6px;border-radius:7px;color:#667970;text-decoration:none;font-size:10px;font-weight:800;line-height:1.2}
+.auth-mode-switch a.active{background:#26784f;color:#fff;box-shadow:0 2px 8px #1f654229}
 .password-input-wrap{display:block;position:relative}
 .auth-form .password-input-wrap input{width:100%;padding-right:46px}
 .password-visibility-toggle{position:absolute;top:50%;right:8px;transform:translateY(-50%);width:34px;height:34px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#617775;cursor:pointer}
