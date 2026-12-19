@@ -81,6 +81,8 @@ VeloCity connects users, bicycle stations, and platform administrators through a
 - **Cache:** Redis
 - **Repository:** GitHub
 
+Production signup and login OTPs are sent using AWS SNS. Set `AWS_REGION`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY` as Render API environment secrets for an AWS identity with `sns:Publish` permission. Do not commit credentials. Ensure SNS SMS is enabled for your AWS account and destination countries; new accounts may be restricted to verified numbers until production SMS access is approved.
+
 ## 🎯 Project Vision
 
 VeloCity aims to create a smarter and more sustainable urban transportation ecosystem.

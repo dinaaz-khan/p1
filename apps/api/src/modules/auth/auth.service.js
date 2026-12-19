@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../../db/pool.js';
 import { redis } from '../../db/redis.js';
 import { logAudit } from '../audit/audit.service.js';
+import { sendOtpSms } from './otp-delivery.js';
 
 const OTP_TTL_SECONDS = 300;
 const REFRESH_DAYS = 30;
@@ -56,13 +57,28 @@ export async function requestOtp(inputPhone, purpose) {
     throw Object.assign(new Error('Too many OTP requests. Try again later.'), { status: 429 });
   }
   await redis.set(key, otpHash(phone, code), 'EX', OTP_TTL_SECONDS);
+  if (process.env.NODE_ENV === 'production') {
+    try {
+      await sendOtpSms(phone, code);
+    } catch (error) {
+      try {
+        await redis.del(key);
+      } catch (cleanupError) {
+        console.error('Failed to clear an undelivered OTP', cleanupError);
+      }
+      throw Object.assign(new Error('Could not send a verification code. Check SMS configuration and try again.'), {
+        status: 503,
+        code: 'SMS_DELIVERY_UNAVAILABLE',
+        cause: error
+      });
+    }
+  }
   await pool.query(
     `INSERT INTO otp_records (phone_e164, purpose, status, expires_at)
      VALUES ($1, $2, 'issued', now() + interval '5 minutes')`,
     [phone, purpose]
   ).catch(() => {});
 
-  // Local demo delivery only. Replace with an SMS provider before public deployment.
   return process.env.NODE_ENV === 'production'
     ? { phone, expiresIn: OTP_TTL_SECONDS }
     : { phone, expiresIn: OTP_TTL_SECONDS, developmentCode: code };

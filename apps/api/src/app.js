@@ -66,6 +66,10 @@ app.use('/api/v1/uploads', uploadsRouter);
 
 app.use((error, _req, res, _next) => {
   const status = Number.isInteger(error.status) ? error.status : 500;
+  if (error.code === 'SMS_DELIVERY_UNAVAILABLE') {
+    console.error(error);
+    return res.status(503).json({ error: { code: error.code, message: error.message } });
+  }
   if (error.code === '42P01') {
     return res.status(503).json({ error: { code: 'DATABASE_MIGRATION_REQUIRED', message: 'Database setup is incomplete. Run database migrations, then retry.' } });
   }
