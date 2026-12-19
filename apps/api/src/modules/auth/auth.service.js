@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomInt, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { pool } from '../../db/pool.js';
@@ -84,6 +84,129 @@ export async function requestOtp(inputPhone, purpose) {
     : { phone, expiresIn: OTP_TTL_SECONDS, developmentCode: code };
 }
 
+export async function judgeDemoLogin({ email: inputEmail, password }, metadata) {
+  const email = process.env.JUDGE_DEMO_EMAIL?.trim().toLowerCase();
+  const configuredPassword = process.env.JUDGE_DEMO_PASSWORD;
+  const phone = process.env.JUDGE_DEMO_PHONE?.trim();
+  const displayName = process.env.JUDGE_DEMO_NAME?.trim() || 'Judge Demo';
+
+  if (
+    !email ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !configuredPassword ||
+    configuredPassword.length < 20 ||
+    !phone ||
+    !/^\+[1-9]\d{7,14}$/.test(phone) ||
+    !displayName ||
+    displayName.length > 100
+  ) {
+    throw Object.assign(new Error('Judge demo login is not configured.'), {
+      status: 503,
+      code: 'JUDGE_DEMO_LOGIN_UNAVAILABLE'
+    });
+  }
+
+  return loginConfiguredDemoUser({
+    inputEmail,
+    email,
+    phone,
+    displayName,
+    password,
+    configuredPassword,
+    role: 'user',
+    isDemo: false,
+    auditAction: 'user.judge_demo_login',
+    metadata
+  });
+}
+
+export async function judgeManagerDemoLogin({ email: inputEmail, password }, metadata) {
+  const email = process.env.JUDGE_MANAGER_DEMO_EMAIL?.trim().toLowerCase();
+  const configuredPassword = process.env.JUDGE_MANAGER_DEMO_PASSWORD;
+  const phone = process.env.JUDGE_MANAGER_DEMO_PHONE?.trim();
+  const displayName = process.env.JUDGE_MANAGER_DEMO_NAME?.trim() || 'Judge Manager Demo';
+
+  if (
+    !email ||
+    email.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+    !configuredPassword ||
+    configuredPassword.length < 20 ||
+    !phone ||
+    !/^\+[1-9]\d{7,14}$/.test(phone) ||
+    !displayName ||
+    displayName.length > 100
+  ) {
+    throw Object.assign(new Error('Judge manager demo login is not configured.'), {
+      status: 503,
+      code: 'JUDGE_DEMO_LOGIN_UNAVAILABLE'
+    });
+  }
+
+  return loginConfiguredDemoUser({
+    inputEmail,
+    email,
+    phone,
+    displayName,
+    password,
+    configuredPassword,
+    role: 'manager',
+    isDemo: true,
+    auditAction: 'manager.judge_demo_login',
+    metadata
+  });
+}
+
+async function loginConfiguredDemoUser({ inputEmail, email, phone, displayName, password, configuredPassword, role, isDemo, auditAction, metadata }) {
+  const supplied = createHash('sha256').update(`${inputEmail.trim().toLowerCase()}\0${password}`).digest();
+  const expected = createHash('sha256').update(`${email}\0${configuredPassword}`).digest();
+  if (!timingSafeEqual(supplied, expected)) {
+    throw Object.assign(new Error('Invalid judge demo credentials.'), { status: 401 });
+  }
+
+  const existing = await pool.query(
+    `SELECT id, phone_e164, email, display_name, role, is_active, is_demo
+     FROM users WHERE lower(email)=$1 OR phone_e164=$2`,
+    [email, phone]
+  );
+  let user;
+  if (existing.rowCount) {
+    const match = existing.rows[0];
+    if (
+      existing.rowCount !== 1 ||
+      match.phone_e164 !== phone ||
+      match.email?.toLowerCase() !== email ||
+      match.role !== role ||
+      Boolean(match.is_demo) !== isDemo
+    ) {
+      throw Object.assign(new Error('Judge demo account conflicts with an existing account.'), { status: 409 });
+    }
+    if (!match.is_active) {
+      throw Object.assign(new Error('Judge demo account is inactive.'), { status: 403 });
+    }
+    user = match;
+  } else {
+    try {
+      const created = await pool.query(
+        `INSERT INTO users (phone_e164, display_name, email, role, is_demo)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id, phone_e164, email, display_name, role, is_demo`,
+        [phone, displayName, email, role, isDemo]
+      );
+      user = created.rows[0];
+    } catch (error) {
+      if (error.code === '23505') {
+        throw Object.assign(new Error('Judge demo account conflicts with an existing account.'), { status: 409 });
+      }
+      throw error;
+    }
+  }
+
+  await logAudit({ actorUserId: user.id, action: auditAction, entityType: 'user', entityId: user.id });
+  return issueSession(user, metadata);
+}
+
 export async function verifyOtp({ phone: inputPhone, code, displayName, email = null, purpose }, metadata) {
   const phone = normalizePhone(inputPhone);
   const key = `otp:${phone}`;
@@ -151,7 +274,7 @@ export async function verifyOtp({ phone: inputPhone, code, displayName, email = 
 
 export async function managerLogin({ email: inputEmail, password }, metadata) {
   const email = inputEmail.trim().toLowerCase();
-  const result = await pool.query('SELECT * FROM users WHERE lower(email)=$1 AND role=$2', [email, 'manager']);
+  const result = await pool.query('SELECT * FROM users WHERE lower(email)=$1 AND role=$2 AND is_demo=false', [email, 'manager']);
   const user = result.rows[0];
 
   if (!user || !user.is_active) {
@@ -215,7 +338,8 @@ export async function managerLogin({ email: inputEmail, password }, metadata) {
     email: user.email,
     phone_e164: user.phone_e164,
     display_name: user.display_name,
-    two_factor_enabled: user.two_factor_enabled
+    two_factor_enabled: user.two_factor_enabled,
+    is_demo: user.is_demo
   }, metadata);
 }
 
@@ -225,7 +349,7 @@ export async function verifyManagerTwoFactor({ challengeToken, code }, metadata)
   const raw = await redis.get(`2fa:${challengeToken}`);
   if (!raw) throw Object.assign(new Error('Two-factor challenge expired or invalid'), { status: 401 });
   const parsed = JSON.parse(raw);
-  const userRes = await pool.query('SELECT id, phone_e164, email, display_name, role, two_factor_enabled FROM users WHERE id=$1 AND role=$2 AND is_active=true', [parsed.userId, 'manager']);
+  const userRes = await pool.query('SELECT id, phone_e164, email, display_name, role, two_factor_enabled, is_demo FROM users WHERE id=$1 AND role=$2 AND is_active=true AND is_demo=false', [parsed.userId, 'manager']);
   const user = userRes.rows[0];
   if (!user || otpHash(user.phone_e164, code) !== parsed.hash) {
     throw Object.assign(new Error('Invalid verification code'), { status: 401 });
@@ -241,7 +365,7 @@ export async function refreshSession(rawToken) {
   try {
     await client.query('BEGIN');
     const found = await client.query(
-      `SELECT s.id AS session_id, s.user_id, u.phone_e164, u.email, u.display_name, u.role, u.two_factor_enabled
+      `SELECT s.id AS session_id, s.user_id, u.phone_e164, u.email, u.display_name, u.role, u.two_factor_enabled, u.is_demo
        FROM user_sessions s JOIN users u ON u.id=s.user_id
        WHERE s.refresh_token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.is_active=true FOR UPDATE`,
       [tokenHash]
@@ -254,7 +378,8 @@ export async function refreshSession(rawToken) {
       email: found.rows[0].email,
       display_name: found.rows[0].display_name,
       role: found.rows[0].role,
-      two_factor_enabled: found.rows[0].two_factor_enabled
+      two_factor_enabled: found.rows[0].two_factor_enabled,
+      is_demo: found.rows[0].is_demo
     };
     const rawRefresh = randomUUID() + randomUUID();
     const expiresAt = new Date(Date.now() + REFRESH_DAYS * 86400000);

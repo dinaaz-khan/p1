@@ -70,6 +70,9 @@ app.use((error, _req, res, _next) => {
     console.error(error);
     return res.status(503).json({ error: { code: error.code, message: error.message } });
   }
+  if (error.code === 'JUDGE_DEMO_LOGIN_UNAVAILABLE') {
+    return res.status(503).json({ error: { code: error.code, message: error.message } });
+  }
   if (error.code === '42P01') {
     return res.status(503).json({ error: { code: 'DATABASE_MIGRATION_REQUIRED', message: 'Database setup is incomplete. Run database migrations, then retry.' } });
   }

@@ -16,7 +16,8 @@ const migrations = [
   '010_pricing_bicycle_age_samples.sql',
   '011_fix_sustainability_score_type.sql',
   '012_sample_station_label.sql',
-  '013_platform_per_kilometer_pricing.sql'
+  '013_platform_per_kilometer_pricing.sql',
+  '014_judge_demo_accounts.sql'
 ];
 
 export async function runMigrations() {

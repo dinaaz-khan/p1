@@ -3,6 +3,8 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
   listUserSessions,
+  judgeDemoLogin,
+  judgeManagerDemoLogin,
   logout,
   managerLogin,
   refreshSession,
@@ -54,6 +56,24 @@ authRouter.post('/otp/verify', authLimiter, asyncRoute(async (req, res) => {
       { userAgent: req.get('user-agent'), ip: req.ip }
     )
   );
+}));
+
+authRouter.post('/judge/demo-login', authLimiter, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    email: z.string().trim().email().max(254),
+    password: z.string().min(1).max(200)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Enter the judge demo email and password' } });
+  sendSession(res, await judgeDemoLogin(parsed.data, { userAgent: req.get('user-agent'), ip: req.ip }));
+}));
+
+authRouter.post('/judge/manager-demo-login', authLimiter, asyncRoute(async (req, res) => {
+  const parsed = z.object({
+    email: z.string().trim().email().max(254),
+    password: z.string().min(1).max(200)
+  }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: { code: 'VALIDATION_ERROR', message: 'Enter the judge manager demo email and password' } });
+  sendSession(res, await judgeManagerDemoLogin(parsed.data, { userAgent: req.get('user-agent'), ip: req.ip }));
 }));
 
 authRouter.post('/manager/login', authLimiter, asyncRoute(async (req, res) => {

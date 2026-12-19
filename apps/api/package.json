@@ -8,7 +8,7 @@
     "migrate": "node src/db/migrate.js",
     "seed": "node src/db/seed.js",
     "seed:demo": "node src/db/seed.js --demo",
-    "test": "node --test tests/e2e.test.js tests/web-origin.test.js tests/otp-delivery.test.js"
+    "test": "node --test tests/e2e.test.js tests/web-origin.test.js tests/otp-delivery.test.js tests/judge-demo-login.test.js tests/judge-manager-demo.test.js"
   },
   "dependencies": {
     "@aws-sdk/client-sns": "^3.1194.0",

@@ -230,3 +230,71 @@ export function ManagerDashboard({ user, onUserUpdate, initialSection = 'overvie
     </DashboardShell>
   );
 }
+
+export function JudgeManagerDashboard({ user, onUserUpdate }) {
+  const navigate = useNavigate();
+  const [overview, setOverview] = useState(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    api('/manager/demo-overview')
+      .then((result) => setOverview(result.overview))
+      .catch((cause) => setError(cause.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  async function signOut() {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+    } finally {
+      setAccessToken(null);
+      onUserUpdate?.(null);
+      navigate('/manager/login', { replace: true });
+    }
+  }
+
+  const metrics = [
+    ['Platform bicycles', 'total_bicycles'],
+    ['Available bicycles', 'available_bicycles'],
+    ['Active stations', 'total_stations'],
+    ['Active bookings', 'active_bookings'],
+    ['Pending reports', 'pending_reports'],
+    ['Pending listings', 'pending_listings']
+  ];
+
+  return (
+    <DashboardShell
+      role="manager"
+      groups={[{ label: 'Judge preview', items: [{ id: 'overview', label: 'Read-only overview', icon: LayoutDashboard }] }]}
+      activeId="overview"
+      onNavigate={() => {}}
+      onSignOut={signOut}
+      user={{ display_name: user?.display_name || 'Judge manager', email: user?.email }}
+      breadcrumbs={['VeloCity', 'Judge preview', 'Read-only overview']}
+      topbarActions={<span className="rounded-full bg-[#e7f3eb] px-3 py-1 text-xs font-semibold text-[#26784f]">Read-only judge access</span>}
+      showNotifications={false}
+    >
+      <div className="space-y-6">
+        <section className="rounded-xl border border-[#dde7e1] bg-white p-5">
+          <span className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-[#739684]">Operations preview</span>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#122b3a]">Manager dashboard</h1>
+          <p className="mt-2 text-sm text-[#617775]">This judge account can view aggregate metrics only. Personal account details and management actions are unavailable.</p>
+        </section>
+        {error && <div className="station-alert" role="alert">{error}</div>}
+        {loading ? (
+          <div className="station-empty" role="status">Loading demo metrics…</div>
+        ) : overview && (
+          <section className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" aria-label="Aggregate platform metrics">
+            {metrics.map(([label, key]) => (
+              <div className="rounded-xl border border-[#e2e9e5] bg-white p-4" key={key}>
+                <span className="text-[11px] text-[#73838a]">{label}</span>
+                <b className="mt-1 block text-2xl font-bold text-[#122b3a]">{overview[key]}</b>
+              </div>
+            ))}
+          </section>
+        )}
+      </div>
+    </DashboardShell>
+  );
+}

@@ -25,6 +25,10 @@ const rateLimitStandard = rateLimit({ windowMs: 60_000, limit: 60, standardHeade
 
 managerRouter.use(requireAuth, requireRole('manager'));
 
+managerRouter.get('/demo-overview', asyncRoute(async (_req, res) => {
+  res.json({ overview: await getManagerOverview() });
+}));
+
 managerRouter.get('/overview', asyncRoute(async (_req, res) => {
   res.json({ overview: await getManagerOverview() });
 }));

@@ -17,6 +17,7 @@ export function DashboardShell({
   user,
   topbarActions,
   breadcrumbs = [],
+  showNotifications = true,
   children
 }) {
   const [collapsed, setCollapsed] = useState(false);
@@ -178,7 +179,7 @@ export function DashboardShell({
           </div>
           <div className="dashboard-topbar-actions">
             {topbarActions}
-            <NotificationBell />
+            {showNotifications && <NotificationBell />}
           </div>
         </header>
         <main className="dashboard-main">{children}</main>

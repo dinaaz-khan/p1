@@ -11,7 +11,7 @@ import { Brand } from './components/Brand.jsx';
 import { api, getApiHealth, setAccessToken } from './lib/api.js';
 import { ManagerStationsPage, UserStationsPage, ManagerBicyclesPage } from './features/stations/StationsPages.jsx';
 import { ManagerListingsPage } from './features/listings/ManagerListingsPage.jsx';
-import { ManagerDashboard } from './features/manager/ManagerDashboard.jsx';
+import { JudgeManagerDashboard, ManagerDashboard } from './features/manager/ManagerDashboard.jsx';
 import { UserDashboard } from './features/user/UserDashboard.jsx';
 import './service.css';
 
@@ -234,6 +234,8 @@ function LandingPage() {
 function AuthPage({ kind }) {
   const isManager = kind === 'manager';
   const purpose = kind === 'signup' ? 'signup' : 'login';
+  const judgeDemoLoginEnabled = import.meta.env.VITE_JUDGE_DEMO_LOGIN === 'true';
+  const judgeManagerDemoLoginEnabled = import.meta.env.VITE_JUDGE_MANAGER_DEMO_LOGIN === 'true';
   const navigate = useNavigate();
   const auth = useAuth();
   const [step, setStep] = useState('details'); // 'details' | 'verify' | 'manager_2fa'
@@ -242,6 +244,8 @@ function AuthPage({ kind }) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
+  const [judgeDemoMode, setJudgeDemoMode] = useState(false);
+  const [judgeManagerDemoMode, setJudgeManagerDemoMode] = useState(false);
   const [challengeToken, setChallengeToken] = useState('');
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -256,7 +260,12 @@ function AuthPage({ kind }) {
     setNotice('');
     setBusy(true);
     try {
-      if (isManager && step === 'details') {
+      if (isManager && step === 'details' && judgeManagerDemoMode) {
+        const result = await api('/auth/judge/manager-demo-login', { method: 'POST', body: JSON.stringify({ email, password }) });
+        setAccessToken(result.accessToken);
+        auth.setUser(result.user);
+        navigate('/manager/dashboard', { replace: true });
+      } else if (isManager && step === 'details') {
         const result = await api('/auth/manager/login', { method: 'POST', body: JSON.stringify({ email, password }) });
         if (result.requiresTwoFactor) {
           setChallengeToken(result.challengeToken);
@@ -272,6 +281,11 @@ function AuthPage({ kind }) {
         setAccessToken(result.accessToken);
         auth.setUser(result.user);
         navigate('/manager/dashboard', { replace: true });
+      } else if (!isManager && purpose === 'login' && judgeDemoMode && step === 'details') {
+        const result = await api('/auth/judge/demo-login', { method: 'POST', body: JSON.stringify({ email, password }) });
+        setAccessToken(result.accessToken);
+        auth.setUser(result.user);
+        navigate('/dashboard', { replace: true });
       } else if (step === 'details') {
         const result = await api('/auth/otp/request', { method: 'POST', body: JSON.stringify({ phone, purpose }) });
         setStep('verify');
@@ -299,10 +313,14 @@ function AuthPage({ kind }) {
 
   const title = isManager ? 'Manager Login' : purpose === 'signup' ? 'Create your account' : 'Welcome back';
   const subtitle = isManager
-    ? 'Sign in to manage bicycles, stations, and city demand.'
+    ? judgeManagerDemoMode
+      ? 'Sign in to the read-only judge manager preview.'
+      : 'Sign in to manage bicycles, stations, and city demand.'
     : purpose === 'signup'
       ? 'Create one account to rent bicycles and share your own.'
-      : 'Log in with the phone number on your VeloCity account.';
+      : judgeDemoMode
+        ? 'Sign in with the judge demo credentials.'
+        : 'Log in with the phone number on your VeloCity account.';
 
   return (
     <main className="auth-layout">
@@ -328,7 +346,7 @@ function AuthPage({ kind }) {
 
         <form className="auth-form" onSubmit={submit}>
           <div className="form-icon">{isManager ? <ShieldCheck /> : <Bike />}</div>
-          <h2>{step === 'verify' || step === 'manager_2fa' ? 'Verify code' : title}</h2>
+          <h2>{step === 'verify' || step === 'manager_2fa' ? 'Verify code' : judgeManagerDemoMode ? 'Judge manager demo login' : judgeDemoMode ? 'Judge demo login' : title}</h2>
           <p>
             {step === 'verify'
               ? `Enter the 6-digit code sent to ${phone}.`
@@ -341,7 +359,12 @@ function AuthPage({ kind }) {
             <div className="service-warning" role="status">{auth.serviceIssue} Start PostgreSQL and Redis, then retry.</div>
           )}
 
-          {isManager ? (
+          {isManager && judgeManagerDemoMode && step === 'details' ? (
+            <>
+              <label>Judge manager email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge-manager@example.com" required maxLength={254} /></label>
+              <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required maxLength={200} /></label>
+            </>
+          ) : isManager ? (
             step === 'manager_2fa' ? (
               <label>6-digit 2FA code
                 <input autoFocus inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required pattern="[0-9]{6}" />
@@ -352,6 +375,11 @@ function AuthPage({ kind }) {
                 <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required maxLength={200} /></label>
               </>
             )
+          ) : step === 'details' && judgeDemoMode ? (
+            <>
+              <label>Judge email<input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="judge@example.com" required maxLength={254} /></label>
+              <label>Password<input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required maxLength={200} /></label>
+            </>
           ) : step === 'details' ? (
             <>
               {purpose === 'signup' && (
@@ -373,7 +401,7 @@ function AuthPage({ kind }) {
             {busy ? (
               <><LoaderCircle className="spin" size={17} /> Please wait…</>
             ) : (
-              <>{isManager ? (step === 'manager_2fa' ? 'Verify 2FA' : 'Sign in to dashboard') : step === 'verify' ? 'Verify and continue' : purpose === 'signup' ? 'Create account' : 'Send login code'} <ArrowRight size={17} /></>
+              <>{isManager ? (step === 'manager_2fa' ? 'Verify 2FA' : judgeManagerDemoMode ? 'Sign in to read-only demo' : 'Sign in to dashboard') : step === 'verify' ? 'Verify and continue' : judgeDemoMode ? 'Sign in to demo dashboard' : purpose === 'signup' ? 'Create account' : 'Send login code'} <ArrowRight size={17} /></>
             )}
           </button>
 
@@ -387,10 +415,22 @@ function AuthPage({ kind }) {
           {!isManager && step === 'details' && (
             <div className="auth-switch">
               {purpose === 'signup' ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New to VeloCity? <Link to="/signup">Create an account</Link></>}
+              {purpose === 'login' && judgeDemoLoginEnabled && (
+                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeDemoMode(!judgeDemoMode); setError(''); setNotice(''); setPassword(''); }}>
+                  {judgeDemoMode ? 'Use phone verification' : 'Judge demo login'}
+                </button>
+              )}
             </div>
           )}
           {isManager && (
-            <div className="auth-switch manager-note">Manager accounts are provisioned by an administrator. There is no public manager sign-up.</div>
+            <div className="auth-switch manager-note">
+              Manager accounts are provisioned by an administrator. There is no public manager sign-up.
+              {step === 'details' && judgeManagerDemoLoginEnabled && (
+                <button type="button" className="link-button" disabled={busy} onClick={() => { setJudgeManagerDemoMode(!judgeManagerDemoMode); setError(''); setNotice(''); setPassword(''); }}>
+                  {judgeManagerDemoMode ? 'Use manager credentials' : 'Judge manager demo login'}
+                </button>
+              )}
+            </div>
           )}
         </form>
         <div className="auth-bottom">By continuing, you agree to our Terms of Service and Privacy Policy.</div>
@@ -413,6 +453,7 @@ function ProtectedRoute({ role, initialSection }) {
   if (loading) return <PageLoading />;
   if (!user) return <Navigate to={role === 'manager' ? '/manager/login' : '/login'} replace />;
   if (user.role !== role) return <Navigate to={user.role === 'manager' ? '/manager/dashboard' : '/dashboard'} replace />;
+  if (role === 'manager' && user.is_demo) return <JudgeManagerDashboard user={user} onUserUpdate={setUser} />;
   return role === 'manager'
     ? <ManagerDashboard user={user} onUserUpdate={setUser} initialSection={initialSection || 'overview'} />
     : <UserDashboard user={user} onUserUpdate={setUser} initialSection={initialSection || 'overview'} />;
@@ -431,6 +472,7 @@ function ProtectedManagerSubPage({ children }) {
   if (loading) return <PageLoading />;
   if (!user) return <Navigate to="/manager/login" replace />;
   if (user.role !== 'manager') return <Navigate to="/dashboard" replace />;
+  if (user.is_demo) return <Navigate to="/manager/dashboard" replace />;
   return children;
 }
 
