@@ -360,7 +360,7 @@ function AuthPage({ kind }) {
                   <label>Email (optional)<input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="alex@example.com" maxLength={254} /></label>
                 </>
               )}
-              <label>Phone number<input type="tel" autoFocus autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 555 0100" required pattern="\+?[1-9][0-9\s()\-]{7,18}" title="Enter a valid international phone number, including country code." /></label>
+              <label>Phone number<input type="tel" autoFocus autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+1 555 555 0100" required pattern="\+?[1-9](?:[0-9]|\s|\x28|\x29|\x2d){7,18}" title="Enter a valid international phone number, including country code." /></label>
             </>
           ) : (
             <label>6-digit code<input autoFocus inputMode="numeric" autoComplete="one-time-code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="000000" required pattern="[0-9]{6}" /></label>

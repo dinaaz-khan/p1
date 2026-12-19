@@ -4,6 +4,7 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeWebOrigin } from './config/web-origin.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { managerStationsRouter, publicStationsRouter, stationBicycleRouter } from './modules/stations/stations.routes.js';
@@ -26,7 +27,7 @@ const uploadsDir = resolve(dirname(fileURLToPath(import.meta.url)), '../uploads'
 export const app = express();
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(cors({ origin: process.env.WEB_ORIGIN, credentials: true }));
+app.use(cors({ origin: normalizeWebOrigin(process.env.WEB_ORIGIN), credentials: true }));
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
 app.use('/uploads', express.static(uploadsDir));
@@ -65,6 +66,9 @@ app.use('/api/v1/uploads', uploadsRouter);
 
 app.use((error, _req, res, _next) => {
   const status = Number.isInteger(error.status) ? error.status : 500;
+  if (error.code === '42P01') {
+    return res.status(503).json({ error: { code: 'DATABASE_MIGRATION_REQUIRED', message: 'Database setup is incomplete. Run database migrations, then retry.' } });
+  }
   if (['ECONNREFUSED', 'ECONNRESET', 'ENOTFOUND', 'ETIMEDOUT'].includes(error.code)) {
     return res.status(503).json({ error: { code: 'DEPENDENCY_UNAVAILABLE', message: 'The VeloCity API cannot reach PostgreSQL or Redis. Start the local database services, then retry.' } });
   }
